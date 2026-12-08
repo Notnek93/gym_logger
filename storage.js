@@ -302,7 +302,7 @@
     }, null, 2);
   }
 
-  function importBackup(text, mode) {
+  function validateBackup(text) {
     let data;
     try {
       data = JSON.parse(text);
@@ -337,6 +337,13 @@
         });
     });
     if (!routinesValid) throw new Error("The backup contains an invalid custom routine.");
+    return { data: data, profile: profile };
+  }
+
+  function importBackup(text, mode) {
+    const validated = validateBackup(text);
+    const data = validated.data;
+    const profile = validated.profile;
 
     const importMode = mode === "merge" ? "merge" : "replace";
     const merged = {
@@ -417,6 +424,7 @@
     isPersonalRecord: isPersonalRecord,
     estimateCalories: estimateCalories,
     exportBackup: exportBackup,
+    validateBackup: validateBackup,
     importBackup: importBackup
   };
 }());

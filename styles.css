@@ -196,6 +196,11 @@ legend { padding: 0 6px; color: var(--text); font-weight: 800; }
 .set-entry { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 2px 0 16px; }
 .set-entry label { text-align: center; }
 .effort-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.zero-confirm {
+  display: flex; align-items: center; gap: 9px; color: var(--orange);
+  border: 1px solid #654a28; background: #2a2116; border-radius: 10px; padding: 9px 11px;
+}
+.zero-confirm input { width: 20px; min-height: 20px; }
 .stepper { display: grid; grid-template-columns: 46px minmax(55px, 1fr) 46px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .stepper button { min-height: 50px; border: 0; background: var(--surface-3); font-size: 1.35rem; }
 .stepper input { border: 0; border-radius: 0; text-align: center; padding: 6px 2px; font-weight: 850; min-width: 0; }
@@ -296,6 +301,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .78); backdrop-filter: blur(4px); }
   .runner-card { padding: 28px; }
   .runner-view { max-width: 720px; margin: 0 auto; }
   .summary-metrics { grid-template-columns: repeat(4, 1fr); }
+  .builder-footer, .runner-save-bar { position: static; }
+  .runner-view { padding-bottom: 30px; }
 }
 
 @media (max-width: 479px) {
@@ -307,7 +314,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .78); backdrop-filter: blur(4px); }
     padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
   }
   .summary-set { align-items: flex-start; flex-direction: column; }
+  .runner-view { padding-bottom: 150px; }
+  #builderView { padding-bottom: 110px; }
 }
+
+dialog.bottom-sheet { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
