@@ -28,7 +28,7 @@
     },
     {
       id: "high-to-low-fly", name: "High-to-Low Fly", groups: ["Chest"],
-      type: "isolation", image: null,
+      type: "isolation", image: null, defaultVariant: "Machine",
       guide: "Cables set high. Slight elbow bend, sweep hands down and together toward the lower chest.",
       aliases: ["Cable Chest Fly (High-to-Low)", "Cable Fly High to Low"],
       variants: variants("Decline Push-Up / Dip", "Dumbbell Fly", "High-to-Low Cable Fly / Pec Deck")
@@ -42,14 +42,14 @@
     },
     {
       id: "tricep-extension", name: "Tricep Extension (Overhead)", groups: ["Triceps"],
-      type: "isolation", image: null,
+      type: "isolation", image: null, defaultVariant: "Machine",
       guide: "Elbows point forward and stay close to the head. Lower behind the head for a deep stretch, extend fully.",
       aliases: ["Overhead Triceps Extension", "Overhead Tricep Extension", "Tricep Pushdown / Extension"],
       variants: variants("Diamond Push-Up / Bench Dip", "Overhead DB / EZ-Bar Extension", "Overhead Cable Extension")
     },
     {
       id: "tricep-pushdown", name: "Tricep Pushdown", groups: ["Triceps"],
-      type: "isolation", image: null,
+      type: "isolation", image: null, defaultVariant: "Machine",
       guide: "Elbows pinned to your sides. Push the handle down to full lockout, return slowly to 90°.",
       aliases: ["Cable Triceps Pushdown", "Cable Tricep Pushdown", "Triceps Pushdown"],
       variants: variants("Close-Grip Push-Up / Bench Dip", "Banded / DB Pushdown", "Cable Tricep Pushdown")
@@ -61,10 +61,10 @@
       variants: variants("Pike Push-Up", "DB / BB Overhead Press", "Shoulder Press Machine")
     },
     {
-      id: "katana", name: "Katana", groups: ["Chest", "Shoulders"],
-      type: "isolation", image: null,
+      id: "katana", name: "Katana", groups: ["Triceps", "Shoulders"],
+      type: "isolation", image: null, defaultVariant: "Machine",
       guide: "Cable from low, drive the handle up and across your body in a diagonal arc.",
-      aliases: ["Katana Cable Fly", "Cable Katana", "Katana Press"],
+      aliases: ["Tricep Katana Pull", "Triceps Katana Pull", "Katana Cable Fly", "Cable Katana", "Katana Press"],
       variants: variants("One-Arm Cross-Body Push", "Dumbbell Katana Raise", "Cross-Body Cable Katana")
     },
     {
