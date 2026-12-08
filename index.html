@@ -21,7 +21,11 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <span>IRON<span>LOG</span></span>
       </button>
-      <button class="icon-button" id="settingsButton" type="button" aria-label="Open settings">Settings</button>
+      <div class="topbar-actions">
+        <button class="icon-button" id="historyButton" type="button">History</button>
+        <button class="icon-button" id="progressButton" type="button">PRs</button>
+        <button class="icon-button" id="settingsButton" type="button" aria-label="Open settings">Settings</button>
+      </div>
     </header>
 
     <main>
@@ -73,12 +77,15 @@
                 <button type="button" class="segment" id="weighedYes">Yes</button>
               </div>
               <label id="todayWeightWrap" class="hidden">Today's weight
-                <input id="todayWeightInput" type="number" inputmode="decimal" min="20" max="700" step="0.1">
+                <input id="todayWeightInput" type="number" inputmode="decimal" min="1" max="700" step="0.1">
               </label>
             </fieldset>
           </div>
         </section>
         <section class="panel">
+          <label class="search-field">Search exercises
+            <input id="exerciseSearch" type="search" placeholder="Search by movement or muscle" autocomplete="off">
+          </label>
           <div class="section-title">
             <h2>Exercises</h2>
             <span id="selectedCount" class="muted">0 selected</span>
@@ -95,8 +102,15 @@
 
       <section class="view runner-view" id="runnerView" aria-labelledby="runnerExercise">
         <div class="runner-topline">
+          <button class="small-button" id="runnerCalendar" type="button">‹ Calendar</button>
           <span class="session-timer" id="sessionTimer">00:00</span>
           <span class="calorie-badge" id="liveCalories">~0 kcal burned</span>
+        </div>
+        <div class="runner-utilities">
+          <button class="secondary-button" id="pauseWorkout" type="button">Pause</button>
+          <button class="secondary-button" id="addSet" type="button">+ Add Set</button>
+          <button class="secondary-button" id="manageSets" type="button">Edit Sets</button>
+          <button class="danger-button" id="discardWorkout" type="button">Discard</button>
         </div>
         <section class="runner-card">
           <div class="runner-heading">
@@ -126,12 +140,12 @@
             </div>
             <p class="recovery-copy" id="recoveryCopy"></p>
           </div>
-          <div class="set-entry hidden" id="setEntry">
+          <div class="set-entry" id="setEntry">
             <label>
               <span>Weight</span>
               <span class="stepper">
                 <button type="button" data-step-target="weight" data-step="-5" aria-label="Decrease weight">−</button>
-                <input id="setWeight" type="number" inputmode="decimal" min="0" step="0.5" aria-label="Weight">
+                <input id="setWeight" type="number" inputmode="decimal" min="0" max="2000" step="0.5" aria-label="Weight">
                 <button type="button" data-step-target="weight" data-step="5" aria-label="Increase weight">+</button>
               </span>
             </label>
@@ -139,11 +153,17 @@
               <span>Reps</span>
               <span class="stepper">
                 <button type="button" data-step-target="reps" data-step="-1" aria-label="Decrease reps">−</button>
-                <input id="setReps" type="number" inputmode="numeric" min="0" step="1" aria-label="Reps">
+                <input id="setReps" type="number" inputmode="numeric" min="0" max="200" step="1" aria-label="Reps">
                 <button type="button" data-step-target="reps" data-step="1" aria-label="Increase reps">+</button>
               </span>
             </label>
           </div>
+          <div class="effort-grid">
+            <label>RPE <input id="setRpe" type="number" inputmode="decimal" min="1" max="10" step="0.5" placeholder="1–10"></label>
+            <label>RIR <input id="setRir" type="number" inputmode="numeric" min="0" max="10" step="1" placeholder="0–10"></label>
+          </div>
+          <label>Set notes <textarea id="setNotes" rows="2" maxlength="500" placeholder="Grip, angle, pain, technique…"></textarea></label>
+          <p class="inline-message warning hidden" id="setValidation" role="alert"></p>
           <button class="set-action" id="setAction" type="button">START SET 1</button>
         </section>
         <section class="health-card">
@@ -155,7 +175,10 @@
           <button class="secondary-button" id="connectHr" type="button">Connect HR (BLE)</button>
           <label class="manual-peak" id="manualPeakWrap">Manual peak BPM <input id="manualPeak" type="number" inputmode="numeric" min="30" max="240" placeholder="Optional"></label>
         </section>
-        <button class="danger-button" id="saveWorkout" type="button">End &amp; Save Workout</button>
+        <div class="runner-save-bar">
+          <button class="secondary-button" id="runnerProfile" type="button">Profile</button>
+          <button class="primary-button" id="saveWorkout" type="button">End &amp; Save Workout</button>
+        </div>
       </section>
     </main>
 
@@ -165,16 +188,20 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="undo-toast hidden" id="undoToast" role="status">
+    <span id="undoMessage"></span><button type="button" id="undoAction">Undo</button>
+  </div>
+  <div class="global-notice hidden" id="globalNotice" role="status" aria-live="polite"></div>
 
-  <dialog id="profileDialog">
+  <dialog id="profileDialog" class="bottom-sheet">
     <form method="dialog" id="profileForm">
       <div class="dialog-heading">
         <div><p class="eyebrow">Personalize estimates</p><h2>Your Profile</h2></div>
-        <button class="close-button" value="cancel" aria-label="Close profile">×</button>
+        <button class="close-button" type="button" data-close="profileDialog" formnovalidate aria-label="Close profile">×</button>
       </div>
       <div class="form-grid">
-        <label>Birthday <input id="profileBirthDate" type="date" required></label>
-        <label>Estimated body fat % <input id="profileBodyFat" type="number" inputmode="decimal" min="1" max="70" step="0.1" required></label>
+        <label>Birthday <input id="profileBirthDate" type="date"></label>
+        <label>Estimated body fat % <input id="profileBodyFat" type="number" inputmode="decimal" min="1" max="70" step="0.1"></label>
       </div>
       <fieldset>
         <legend>Height</legend>
@@ -194,26 +221,32 @@
           <label><input type="radio" name="weightUnit" value="lbs" checked> lbs</label>
           <label><input type="radio" name="weightUnit" value="kg"> kg</label>
         </div>
-        <label>Weight <input id="profileWeight" type="number" inputmode="decimal" min="20" max="700" step="0.1" required></label>
+        <label>Weight <input id="profileWeight" type="number" inputmode="decimal" min="1" max="700" step="0.1"></label>
       </fieldset>
       <p class="form-hint">Used locally for lean mass calorie estimates and age-based heart-rate zones. Nothing leaves this device.</p>
       <button class="primary-button" id="saveProfile" type="submit" value="default">Save Profile</button>
     </form>
   </dialog>
 
-  <dialog id="settingsDialog">
+  <dialog id="settingsDialog" class="bottom-sheet">
     <div class="dialog-heading">
       <div><p class="eyebrow">Local only</p><h2>Settings &amp; Backup</h2></div>
       <button class="close-button" data-close="settingsDialog" type="button" aria-label="Close settings">×</button>
     </div>
     <button class="secondary-button full-width" id="editProfile" type="button">Edit Profile</button>
+    <div class="inline-message hidden" id="settingsStatus" role="status" aria-live="polite"></div>
     <section class="settings-section">
       <h3>Data backup</h3>
       <p class="muted">GitHub Pages data lives in this browser. Export before changing phones or clearing site data.</p>
       <button class="secondary-button full-width" id="exportBackup" type="button">Export JSON Backup</button>
       <label class="secondary-button file-button">Import JSON Backup<input id="importFile" type="file" accept="application/json,.json"></label>
       <label>Or paste backup JSON<textarea id="importText" rows="5" placeholder='{"app":"IronLog", ...}'></textarea></label>
-      <button class="secondary-button full-width" id="importPasted" type="button">Import Pasted JSON</button>
+      <fieldset class="import-mode">
+        <legend>Import mode</legend>
+        <label><input type="radio" name="importMode" value="merge" checked> Merge and keep existing records</label>
+        <label><input type="radio" name="importMode" value="replace"> Replace all local data</label>
+      </fieldset>
+      <button class="secondary-button full-width" id="importPasted" type="button">Validate &amp; Import Pasted JSON</button>
     </section>
     <details class="settings-section">
       <summary>How to Port Data to a New Phone</summary>
@@ -231,16 +264,61 @@
     </details>
   </dialog>
 
-  <dialog id="summaryDialog">
+  <dialog id="summaryDialog" class="bottom-sheet">
     <div class="dialog-heading">
       <div><p class="eyebrow" id="summaryDate"></p><h2 id="summaryTitle">Workout</h2></div>
       <button class="close-button" data-close="summaryDialog" type="button" aria-label="Close summary">×</button>
     </div>
     <div id="summaryMetrics" class="summary-metrics"></div>
     <div id="summaryExercises"></div>
+    <label>Workout notes <textarea id="summaryWorkoutNotes" rows="3" maxlength="2000" placeholder="How did the workout feel?"></textarea></label>
+    <div class="dialog-actions">
+      <button class="secondary-button" id="editCurrentSummary" type="button">Edit Workout</button>
+      <button class="danger-button" id="deleteCurrentSummary" type="button">Delete Workout</button>
+    </div>
   </dialog>
 
-  <dialog id="routineDialog">
+  <dialog id="historyDialog" class="bottom-sheet">
+    <div class="dialog-heading">
+      <div><p class="eyebrow">All sessions</p><h2>Workout History</h2></div>
+      <button class="close-button" data-close="historyDialog" type="button" aria-label="Close history">×</button>
+    </div>
+    <div id="historyList"></div>
+  </dialog>
+
+  <dialog id="progressDialog" class="bottom-sheet">
+    <div class="dialog-heading">
+      <div><p class="eyebrow">Variant-specific bests</p><h2>Progress &amp; PRs</h2></div>
+      <button class="close-button" data-close="progressDialog" type="button" aria-label="Close progress">×</button>
+    </div>
+    <div id="progressList"></div>
+  </dialog>
+
+  <dialog id="setEditorDialog" class="bottom-sheet">
+    <form method="dialog" id="setEditorForm">
+      <div class="dialog-heading">
+        <div><p class="eyebrow" id="setEditorContext">Edit set</p><h2 id="setEditorTitle">Set 1</h2></div>
+        <button class="close-button" type="button" data-close="setEditorDialog" formnovalidate aria-label="Close set editor">×</button>
+      </div>
+      <div class="form-grid">
+        <label>Weight <input id="editSetWeight" type="number" inputmode="decimal" min="0" max="2000" step="0.5"></label>
+        <label>Reps <input id="editSetReps" type="number" inputmode="numeric" min="0" max="200" step="1"></label>
+        <label>RPE <input id="editSetRpe" type="number" inputmode="decimal" min="1" max="10" step="0.5"></label>
+        <label>RIR <input id="editSetRir" type="number" inputmode="numeric" min="0" max="10" step="1"></label>
+      </div>
+      <label>Set type
+        <select id="editSetKind"><option>Working</option><option>Warm-up</option></select>
+      </label>
+      <label>Notes <textarea id="editSetNotes" rows="3" maxlength="500"></textarea></label>
+      <p class="inline-message warning hidden" id="setEditorError" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="danger-button" id="deleteSet" type="button">Delete Set</button>
+        <button class="primary-button" type="submit" value="default">Save Set</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="routineDialog" class="bottom-sheet">
     <form method="dialog" id="routineForm">
       <div class="dialog-heading">
         <div><p class="eyebrow">Reusable workout</p><h2>Save or Update Routine</h2></div>

@@ -52,14 +52,19 @@
       heightInches: Number(profile.heightInches || 0),
       heightCm: Number(profile.heightCm || 0),
       weightUnit: profile.weightUnit === "lbs" ? "lbs" : "kg",
-      weight: Number(profile.weight),
-      bodyFat: Number(profile.bodyFat)
+      weight: profile.weight === "" || profile.weight == null ? null : Number(profile.weight),
+      bodyFat: profile.bodyFat === "" || profile.bodyFat == null ? null : Number(profile.bodyFat)
     };
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized.birthDate) || !Number.isFinite(Date.parse(normalized.birthDate + "T00:00:00")) ||
-        calculateAge(normalized.birthDate) < 10 || calculateAge(normalized.birthDate) > 100 ||
-        !Number.isFinite(normalized.weight) || normalized.weight <= 0 ||
-        !Number.isFinite(normalized.bodyFat) || normalized.bodyFat < 1 || normalized.bodyFat > 70) {
-      throw new Error("Enter a valid birthday, body weight, and body fat percentage.");
+    const validBirthday = !normalized.birthDate ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(normalized.birthDate) &&
+        Number.isFinite(Date.parse(normalized.birthDate + "T00:00:00")) &&
+        calculateAge(normalized.birthDate) >= 10 && calculateAge(normalized.birthDate) <= 100);
+    const validWeight = normalized.weight === null ||
+      (Number.isFinite(normalized.weight) && normalized.weight > 0 && normalized.weight <= 700);
+    const validBodyFat = normalized.bodyFat === null ||
+      (Number.isFinite(normalized.bodyFat) && normalized.bodyFat >= 1 && normalized.bodyFat <= 70);
+    if (!validBirthday || !validWeight || !validBodyFat) {
+      throw new Error("Enter a valid birthday, body weight, or body fat percentage, or leave them blank.");
     }
     return normalized;
   }
@@ -92,23 +97,26 @@
 
   function logWeighIn(date, weight) {
     const profile = getProfile();
-    if (!profile) throw new Error("Save your profile before logging a weigh-in.");
     const numericWeight = Number(weight);
-    if (!Number.isFinite(numericWeight) || numericWeight <= 0) throw new Error("Enter a valid body weight.");
+    if (!Number.isFinite(numericWeight) || numericWeight <= 0 || numericWeight > 700) {
+      throw new Error("Enter a valid body weight between 1 and 700.");
+    }
     const weighIns = getWeighIns();
     const entry = {
       date: date,
       weight: numericWeight,
-      unit: profile.weightUnit,
+      unit: profile ? profile.weightUnit : "lbs",
       loggedAt: Date.now()
     };
     const existing = weighIns.findIndex(function (item) { return item.date === date; });
     if (existing >= 0) weighIns[existing] = entry;
     else weighIns.push(entry);
     weighIns.sort(function (a, b) { return a.date.localeCompare(b.date); });
-    profile.weight = numericWeight;
     write(KEYS.weighIns, weighIns);
-    write(KEYS.profile, profile);
+    if (profile) {
+      profile.weight = numericWeight;
+      write(KEYS.profile, profile);
+    }
     return entry;
   }
 
@@ -116,14 +124,22 @@
     return read(KEYS.sessions, []);
   }
 
-  function saveSession(session) {
+  function saveSession(session, clearActive) {
     const sessions = getSessions();
     const index = sessions.findIndex(function (entry) { return entry.id === session.id; });
     if (index >= 0) sessions[index] = session;
     else sessions.push(session);
     sessions.sort(function (a, b) { return a.startedAt - b.startedAt; });
     write(KEYS.sessions, sessions);
-    remove(KEYS.active);
+    if (clearActive !== false) remove(KEYS.active);
+    return session;
+  }
+
+  function deleteSession(id) {
+    const sessions = getSessions();
+    const removed = sessions.find(function (session) { return session.id === id; });
+    write(KEYS.sessions, sessions.filter(function (session) { return session.id !== id; }));
+    return removed || null;
   }
 
   function getActiveSession() {
@@ -147,7 +163,8 @@
     const validIds = window.EXERCISE_BY_ID || {};
     if (!routine || !routine.name || !Array.isArray(routine.items) ||
         routine.items.some(function (item) {
-          return !item || !validIds[item.id] || !Number.isFinite(Number(item.sets)) || Number(item.sets) < 1;
+          return !item || !validIds[item.id] || !validIds[item.id].variants[item.variant] ||
+            !Number.isFinite(Number(item.sets)) || Number(item.sets) < 1;
         })) {
       throw new Error("The custom routine contains an invalid exercise.");
     }
@@ -176,6 +193,7 @@
             return best;
           }, null);
         }
+
       }
     }
     return null;
@@ -206,9 +224,29 @@
     return best;
   }
 
+  function getProgress() {
+    return Object.keys(window.EXERCISE_BY_ID || {}).reduce(function (result, id) {
+      const definition = window.EXERCISE_BY_ID[id];
+      Object.keys(definition.variants).forEach(function (variant) {
+        const best = getPersonalBest(id, variant);
+        if (best) result.push({
+          id: id,
+          name: definition.name,
+          variant: variant,
+          weight: Number(best.weight || 0),
+          reps: Number(best.reps || 0),
+          date: best.endedAt
+        });
+      });
+      return result;
+    }, []);
+  }
+
   function weightInKg(profile) {
     if (!profile) return 70;
-    return profile.weightUnit === "lbs" ? Number(profile.weight) * 0.45359237 : Number(profile.weight);
+    const weight = Number(profile.weight);
+    if (!Number.isFinite(weight) || weight <= 0) return 70;
+    return profile.weightUnit === "lbs" ? weight * 0.45359237 : weight;
   }
 
   function estimateCalories(session, profile, now) {
@@ -223,7 +261,9 @@
       const definition = window.EXERCISE_BY_ID && window.EXERCISE_BY_ID[exercise.id];
       const compound = definition && definition.type === "compound";
       exercise.sets.forEach(function (set) {
-        const end = set.startedAt ? (set.endedAt || (session.phase === "active-set" && set.startedAt ? now : 0)) : 0;
+        const activeEnd = session.phase === "active-set" ? now :
+          (session.phase === "paused" && session.resumePhase === "active-set" ? Number(session.pausedAt || now) : 0);
+        const end = set.startedAt ? (set.endedAt || activeEnd) : 0;
         const minutes = end > set.startedAt ? (end - set.startedAt) / 60000 : 0;
         if (set.kind === "Warm-up") warmupMinutes += minutes;
         else {
@@ -231,7 +271,9 @@
           if (compound) compoundMinutes += minutes;
         }
         if (set.restStartedAt) {
-          const restEnd = set.restEndedAt || (session.phase === "rest" && session.restEndsAt ? Math.min(now, set.restStartedAt + set.restPlannedSeconds * 1000) : set.restStartedAt);
+          const restNow = session.phase === "rest" ? Math.min(now, set.restStartedAt + set.restPlannedSeconds * 1000) :
+            (session.phase === "paused" && session.resumePhase === "rest" ? Number(session.pausedAt || now) : set.restStartedAt);
+          const restEnd = set.restEndedAt || restNow;
           recoveryMinutes += Math.max(0, (restEnd - set.restStartedAt) / 60000);
         }
       });
@@ -260,7 +302,7 @@
     }, null, 2);
   }
 
-  function importBackup(text) {
+  function importBackup(text, mode) {
     let data;
     try {
       data = JSON.parse(text);
@@ -275,6 +317,14 @@
     if (data.weighIns && !Array.isArray(data.weighIns)) {
       throw new Error("The backup weigh-in log is invalid.");
     }
+    if (!data.sessions.every(isValidSession) ||
+        (data.activeSession && !isValidSession(data.activeSession)) ||
+        (data.weighIns || []).some(function (entry) {
+          return !entry || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) ||
+            !Number.isFinite(Number(entry.weight)) || Number(entry.weight) <= 0;
+        })) {
+      throw new Error("The backup contains invalid workout or weigh-in data.");
+    }
     const profile = data.profile ? normalizeProfile(data.profile) : null;
     const validIds = window.EXERCISE_BY_ID || {};
     const routinesValid = data.customRoutines.every(function (routine) {
@@ -282,11 +332,27 @@
         Array.isArray(routine.items) && routine.items.every(function (item) {
           const id = item && (item.id === "core" ? "cable-crunch" :
             item.id === "neck" ? "neck-up-down" : item.id);
-          return id && validIds[id] && Number.isFinite(Number(item.sets)) && Number(item.sets) >= 1;
+          return id && validIds[id] && validIds[id].variants[item.variant] &&
+            Number.isFinite(Number(item.sets)) && Number(item.sets) >= 1;
         });
     });
     if (!routinesValid) throw new Error("The backup contains an invalid custom routine.");
 
+    const importMode = mode === "merge" ? "merge" : "replace";
+    const merged = {
+      profile: profile || getProfile(),
+      sessions: mergeBy(data.sessions, getSessions(), "id"),
+      routines: mergeBy(data.customRoutines, getCustomRoutines(), "id"),
+      weighIns: mergeBy(data.weighIns || [], getWeighIns(), "date"),
+      active: data.activeSession || getActiveSession()
+    };
+    const payload = importMode === "merge" ? merged : {
+      profile: profile,
+      sessions: data.sessions,
+      routines: data.customRoutines,
+      weighIns: data.weighIns || [],
+      active: data.activeSession
+    };
     const previous = {
       profile: localStorage.getItem(KEYS.profile),
       sessions: localStorage.getItem(KEYS.sessions),
@@ -295,12 +361,12 @@
       active: localStorage.getItem(KEYS.active)
     };
     try {
-      if (profile) write(KEYS.profile, profile);
+      if (payload.profile) write(KEYS.profile, payload.profile);
       else remove(KEYS.profile);
-      write(KEYS.sessions, data.sessions);
-      write(KEYS.routines, data.customRoutines);
-      write(KEYS.weighIns, data.weighIns || []);
-      if (data.activeSession) write(KEYS.active, data.activeSession);
+      write(KEYS.sessions, payload.sessions);
+      write(KEYS.routines, payload.routines);
+      write(KEYS.weighIns, payload.weighIns);
+      if (payload.active) write(KEYS.active, payload.active);
       else remove(KEYS.active);
     } catch (error) {
       Object.keys(previous).forEach(function (key) {
@@ -310,7 +376,24 @@
       });
       throw error;
     }
-    return Object.assign({}, data, { version: 2, profile: profile });
+    return Object.assign({}, data, { version: 2, profile: payload.profile, mode: importMode });
+  }
+
+  function mergeBy(incoming, existing, key) {
+    const merged = new Map();
+    existing.forEach(function (item) { merged.set(item[key], item); });
+    incoming.forEach(function (item) { merged.set(item[key], item); });
+    return Array.from(merged.values());
+  }
+
+  function isValidSession(session) {
+    return session && typeof session.id === "string" && Number.isFinite(Number(session.startedAt)) &&
+      Array.isArray(session.exercises) && session.exercises.every(function (exercise) {
+        return exercise && typeof exercise.id === "string" && typeof exercise.variant === "string" &&
+          Array.isArray(exercise.sets) && exercise.sets.every(function (set) {
+            return set && Number.isFinite(Number(set.weight)) && Number.isFinite(Number(set.reps));
+          });
+      });
   }
 
   window.IronStorage = {
@@ -322,6 +405,7 @@
     logWeighIn: logWeighIn,
     getSessions: getSessions,
     saveSession: saveSession,
+    deleteSession: deleteSession,
     getActiveSession: getActiveSession,
     saveActiveSession: saveActiveSession,
     discardActiveSession: discardActiveSession,
@@ -329,6 +413,7 @@
     saveCustomRoutine: saveCustomRoutine,
     getLastTopSet: getLastTopSet,
     getPersonalBest: getPersonalBest,
+    getProgress: getProgress,
     isPersonalRecord: isPersonalRecord,
     estimateCalories: estimateCalories,
     exportBackup: exportBackup,
