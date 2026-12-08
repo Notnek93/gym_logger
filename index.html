@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="description" content="Offline gym workout logging with guided sets, rest timers, heart rate, and progress history.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="IronLog">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230b0d10'/%3E%3Cpath d='M42 78h18v36H42zm90 0h18v36h-18zM60 68h12v56H60zm60 0h12v56h-12zM72 88h48v16H72z' fill='%236ee7a8'/%3E%3C/svg%3E">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./styles.css">
+  <title>IronLog — Gym Workout Logger</title>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="brand" id="homeButton" type="button" aria-label="Open calendar">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>IRON<span>LOG</span></span>
+      </button>
+      <button class="icon-button" id="settingsButton" type="button" aria-label="Open settings">Settings</button>
+    </header>
+
+    <main>
+      <section class="view active" id="homeView" aria-labelledby="calendarHeading">
+        <div class="view-heading">
+          <div>
+            <p class="eyebrow">Training calendar</p>
+            <h1 id="calendarHeading">This Month</h1>
+          </div>
+          <div class="calendar-nav">
+            <button class="small-button" id="previousMonth" type="button" aria-label="Previous month">&lt; Prev</button>
+            <button class="small-button" id="nextMonth" type="button" aria-label="Next month">Next &gt;</button>
+          </div>
+        </div>
+        <div class="calendar-card">
+          <div class="month-label" id="monthLabel"></div>
+          <div class="weekdays" aria-hidden="true">
+            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span>
+            <span>Thu</span><span>Fri</span><span>Sat</span>
+          </div>
+          <div class="calendar-grid" id="calendarGrid"></div>
+        </div>
+        <div class="stats-strip">
+          <div><strong id="monthWorkouts">0</strong><span>workouts</span></div>
+          <div><strong id="monthSets">0</strong><span>sets</span></div>
+          <div><strong id="monthCalories">0</strong><span>est. kcal</span></div>
+        </div>
+      </section>
+
+      <section class="view" id="builderView" aria-labelledby="builderHeading">
+        <div class="view-heading">
+          <div>
+            <p class="eyebrow">Build your session</p>
+            <h1 id="builderHeading">Workout Today</h1>
+          </div>
+          <button class="small-button" id="cancelBuilder" type="button">Cancel</button>
+        </div>
+        <section class="panel">
+          <label class="field-label" for="sessionName">Session name</label>
+          <input id="sessionName" type="text" maxlength="60" value="Workout Today" autocomplete="off">
+          <p class="field-label">Load a routine</p>
+          <div class="pill-list" id="routinePills"></div>
+        </section>
+        <section class="panel">
+          <div class="section-title">
+            <h2>Exercises</h2>
+            <span id="selectedCount" class="muted">0 selected</span>
+          </div>
+          <p class="field-label">Filter muscle groups</p>
+          <div class="pill-list" id="muscleFilters"></div>
+          <div class="exercise-grid" id="exercisePicker"></div>
+        </section>
+        <div class="builder-footer">
+          <button class="secondary-button" id="saveRoutine" type="button">Save Custom Routine</button>
+          <button class="primary-button" id="startWorkout" type="button">Start Workout</button>
+        </div>
+      </section>
+
+      <section class="view runner-view" id="runnerView" aria-labelledby="runnerExercise">
+        <div class="runner-topline">
+          <span class="session-timer" id="sessionTimer">00:00</span>
+          <span class="calorie-badge" id="liveCalories">~0 kcal burned</span>
+        </div>
+        <section class="runner-card">
+          <div class="runner-heading">
+            <div>
+              <p class="eyebrow" id="runnerProgress">Exercise 1 of 1</p>
+              <h1 id="runnerExercise">Exercise</h1>
+              <p class="muted" id="runnerVariantName">Variant</p>
+            </div>
+            <span class="modality-pill" id="runnerModality">Free Weight</span>
+          </div>
+          <div class="set-row">
+            <strong id="setCounter">Set 1 of 3</strong>
+            <div class="segmented" role="group" aria-label="Set type">
+              <button type="button" class="segment active" data-kind="Working">Working</button>
+              <button type="button" class="segment" data-kind="Warm-up">Warm-up</button>
+            </div>
+          </div>
+          <div class="previous-set" id="previousSet"></div>
+          <div class="timer-readout" id="activeTimer">00:00</div>
+          <div class="rest-panel hidden" id="restPanel">
+            <p class="eyebrow">Rest</p>
+            <div id="restTimer">02:30</div>
+            <div class="rest-controls">
+              <button type="button" id="restMinus">−15s</button>
+              <button type="button" id="skipRest">Skip</button>
+              <button type="button" id="restPlus">+15s</button>
+            </div>
+            <p class="recovery-copy" id="recoveryCopy"></p>
+          </div>
+          <div class="set-entry hidden" id="setEntry">
+            <label>
+              <span>Weight</span>
+              <span class="stepper">
+                <button type="button" data-step-target="weight" data-step="-5" aria-label="Decrease weight">−</button>
+                <input id="setWeight" type="number" inputmode="decimal" min="0" step="0.5" aria-label="Weight">
+                <button type="button" data-step-target="weight" data-step="5" aria-label="Increase weight">+</button>
+              </span>
+            </label>
+            <label>
+              <span>Reps</span>
+              <span class="stepper">
+                <button type="button" data-step-target="reps" data-step="-1" aria-label="Decrease reps">−</button>
+                <input id="setReps" type="number" inputmode="numeric" min="0" step="1" aria-label="Reps">
+                <button type="button" data-step-target="reps" data-step="1" aria-label="Increase reps">+</button>
+              </span>
+            </label>
+          </div>
+          <button class="set-action" id="setAction" type="button">START SET 1</button>
+        </section>
+        <section class="health-card">
+          <div class="health-summary">
+            <div><span class="eyebrow">Live heart rate</span><strong id="liveBpm">-- <small>BPM</small></strong></div>
+            <div><span class="eyebrow">Zone</span><strong id="hrZone">—</strong></div>
+            <div><span class="eyebrow">Peak</span><strong id="peakBpm">--</strong></div>
+          </div>
+          <button class="secondary-button" id="connectHr" type="button">Connect HR (BLE)</button>
+          <label class="manual-peak" id="manualPeakWrap">Manual peak BPM <input id="manualPeak" type="number" inputmode="numeric" min="30" max="240" placeholder="Optional"></label>
+        </section>
+        <button class="danger-button" id="saveWorkout" type="button">End &amp; Save Workout</button>
+      </section>
+    </main>
+
+    <footer class="bottom-bar" id="homeFooter">
+      <button class="primary-button workout-today" id="workoutToday" type="button">Workout Today</button>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="profileDialog">
+    <form method="dialog" id="profileForm">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">Personalize estimates</p><h2>Your Profile</h2></div>
+        <button class="close-button" value="cancel" aria-label="Close profile">×</button>
+      </div>
+      <div class="form-grid">
+        <label>Age <input id="profileAge" type="number" inputmode="numeric" min="10" max="100" required></label>
+        <label>Estimated body fat % <input id="profileBodyFat" type="number" inputmode="decimal" min="1" max="70" step="0.1" required></label>
+      </div>
+      <fieldset>
+        <legend>Height</legend>
+        <div class="unit-choice">
+          <label><input type="radio" name="heightUnit" value="imperial" checked> ft / in</label>
+          <label><input type="radio" name="heightUnit" value="metric"> cm</label>
+        </div>
+        <div class="form-grid" id="heightImperial">
+          <label>Feet <input id="heightFeet" type="number" inputmode="numeric" min="1" max="8"></label>
+          <label>Inches <input id="heightInches" type="number" inputmode="decimal" min="0" max="11.99" step="0.1"></label>
+        </div>
+        <label id="heightMetric" class="hidden">Centimeters <input id="heightCm" type="number" inputmode="decimal" min="50" max="250" step="0.1"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Body weight</legend>
+        <div class="unit-choice">
+          <label><input type="radio" name="weightUnit" value="lbs" checked> lbs</label>
+          <label><input type="radio" name="weightUnit" value="kg"> kg</label>
+        </div>
+        <label>Weight <input id="profileWeight" type="number" inputmode="decimal" min="20" max="700" step="0.1" required></label>
+      </fieldset>
+      <p class="form-hint">Used locally for lean mass calorie estimates and age-based heart-rate zones. Nothing leaves this device.</p>
+      <button class="primary-button" id="saveProfile" type="submit" value="default">Save Profile</button>
+    </form>
+  </dialog>
+
+  <dialog id="settingsDialog">
+    <div class="dialog-heading">
+      <div><p class="eyebrow">Local only</p><h2>Settings &amp; Backup</h2></div>
+      <button class="close-button" data-close="settingsDialog" type="button" aria-label="Close settings">×</button>
+    </div>
+    <button class="secondary-button full-width" id="editProfile" type="button">Edit Profile</button>
+    <section class="settings-section">
+      <h3>Data backup</h3>
+      <p class="muted">GitHub Pages data lives in this browser. Export before changing phones or clearing site data.</p>
+      <button class="secondary-button full-width" id="exportBackup" type="button">Export JSON Backup</button>
+      <label class="secondary-button file-button">Import JSON Backup<input id="importFile" type="file" accept="application/json,.json"></label>
+      <label>Or paste backup JSON<textarea id="importText" rows="5" placeholder='{"app":"IronLog", ...}'></textarea></label>
+      <button class="secondary-button full-width" id="importPasted" type="button">Import Pasted JSON</button>
+    </section>
+    <details class="settings-section">
+      <summary>How to Port Data to a New Phone</summary>
+      <ol>
+        <li>On the old phone, open Settings and tap <strong>Export JSON Backup</strong>.</li>
+        <li>Move the downloaded JSON file to the new phone using AirDrop, Files, email, or cloud storage.</li>
+        <li>Open IronLog on the new phone and add it to the Home Screen.</li>
+        <li>Open Settings, choose <strong>Import JSON Backup</strong>, and select the file.</li>
+        <li>Keep the exported file somewhere private: it includes body stats and workout history.</li>
+      </ol>
+    </details>
+    <details class="settings-section">
+      <summary>Heart Rate on iOS &amp; beacio</summary>
+      <p class="muted">Safari extensions may be available only in Safari tabs, not in a Home Screen web app container. If <strong>Connect HR (BLE)</strong> is unavailable or pairing fails after launching from the Home Screen, open this GitHub Pages URL directly in Safari with beacio enabled. Manual Peak BPM remains available whenever an HR sensor is not connected.</p>
+    </details>
+  </dialog>
+
+  <dialog id="summaryDialog">
+    <div class="dialog-heading">
+      <div><p class="eyebrow" id="summaryDate"></p><h2 id="summaryTitle">Workout</h2></div>
+      <button class="close-button" data-close="summaryDialog" type="button" aria-label="Close summary">×</button>
+    </div>
+    <div id="summaryMetrics" class="summary-metrics"></div>
+    <div id="summaryExercises"></div>
+  </dialog>
+
+  <dialog id="routineDialog">
+    <form method="dialog" id="routineForm">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">Reusable workout</p><h2>Save Custom Routine</h2></div>
+        <button class="close-button" value="cancel" type="button" data-close="routineDialog" aria-label="Cancel">×</button>
+      </div>
+      <label>Routine name <input id="routineName" type="text" maxlength="60" required></label>
+      <button class="primary-button" type="submit" value="default">Save Routine</button>
+    </form>
+  </dialog>
+
+  <script src="./exercises.js"></script>
+  <script src="./storage.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

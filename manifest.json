@@ -1,0 +1,21 @@
+{
+  "name": "IronLog Gym Workout Logger",
+  "short_name": "IronLog",
+  "description": "Offline-first gym workout logger with guided set, rest, calorie, and heart-rate tracking.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "orientation": "portrait-primary",
+  "categories": ["fitness", "health", "sports"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230b0d10'/%3E%3Cpath d='M42 78h18v36H42zm90 0h18v36h-18zM60 68h12v56H60zm60 0h12v56h-12zM72 88h48v16H72z' fill='%236ee7a8'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
