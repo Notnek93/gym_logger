@@ -230,7 +230,7 @@
           </div>
           <label class="zero-confirm hidden" id="allowZeroWrap">
             <input id="allowZeroSet" type="checkbox">
-            Confirm this is an intentional zero-load/bodyweight set
+            Confirm zero weight or zero reps is intentional
           </label>
           <label>Set notes <textarea id="setNotes" rows="2" maxlength="500" placeholder="Grip, angle, pain, technique…"></textarea></label>
           <p class="inline-message warning hidden" id="setValidation" role="alert"></p>
@@ -244,7 +244,7 @@
             <div><span class="eyebrow">Peak</span><strong id="peakBpm">--</strong></div>
           </div>
           <button class="secondary-button" id="connectHr" type="button">Connect HR (BLE)</button>
-          <p class="beacio-hint hidden" id="bluetoothHint">Bluetooth isn't exposed here. On iPhone, open this site in Safari with the <strong>Beacio</strong> extension enabled, or enter a manual peak above.</p>
+          <p class="beacio-hint hidden" id="bluetoothHint">Bluetooth isn't exposed here. On iPhone, open this site in Safari with the <strong>Beacio</strong> extension enabled, or enter a manual peak below.</p>
           <label class="manual-peak" id="manualPeakWrap">Manual peak BPM <input id="manualPeak" type="number" inputmode="numeric" min="30" max="240" placeholder="Optional"></label>
           <p class="form-hint">Calories use lean body mass, exercise-specific MET estimates, and timed working/rest intervals. Heart rate is shown for context and does not change this estimate.</p>
         </section>
@@ -344,6 +344,7 @@
       <button class="close-button" data-close="summaryDialog" type="button" aria-label="Close summary">×</button>
     </div>
     <div id="summaryMetrics" class="summary-metrics"></div>
+    <p class="form-hint">Calories use lean body mass, exercise-specific MET estimates, and timed working/rest intervals. Heart rate does not change this estimate.</p>
     <div id="summaryExercises"></div>
     <label>Workout notes <textarea id="summaryWorkoutNotes" rows="3" maxlength="2000" placeholder="How did the workout feel?"></textarea></label>
     <div class="dialog-actions">
@@ -383,7 +384,7 @@
       <label>Set type
         <select id="editSetKind"><option>Working</option><option>Warm-up</option></select>
       </label>
-      <label class="zero-confirm">
+      <label class="zero-confirm hidden" id="editSetAllowZeroWrap">
         <input id="editSetAllowZero" type="checkbox">
         Confirm intentional zero-load/bodyweight set
       </label>

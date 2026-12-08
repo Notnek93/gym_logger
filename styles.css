@@ -250,7 +250,7 @@ legend { padding: 0 6px; color: var(--text); font-weight: 800; }
 .health-summary small { color: var(--muted); font-size: .6rem; }
 .zone-1 { color: #8fc6ff; } .zone-2 { color: var(--green); } .zone-3 { color: #dce66e; }
 .zone-4 { color: var(--orange); } .zone-5 { color: var(--red); }
-.manual-peak { grid-template-columns: auto 90px; align-items: center; justify-content: end; }
+.manual-peak { grid-template-columns: 1fr 100px; align-items: center; }
 .manual-peak input { min-height: 38px; padding: 7px; }
 .beacio-hint { color: var(--muted); font-size: .75rem; line-height: 1.45; margin: 10px 0 0; }
 #saveWorkout { width: 100%; }
