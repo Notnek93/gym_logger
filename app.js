@@ -13,9 +13,11 @@
     selected: [],
     selectedRoutineId: null,
     selectedRoutineName: "",
-    defaultSets: 3,
+    defaultSets: window.DEFAULT_SETS || 2,
     defaultReps: 8,
     defaultRest: 150,
+    addonSets: { core: window.DEFAULT_SETS || 2, neck: window.DEFAULT_SETS || 2 },
+    run: null,
     weighedToday: false,
     exerciseSearch: "",
     session: null,
@@ -250,6 +252,10 @@
     const start = new Date(year, month, 1 - first.getDay());
     const today = dateKey(new Date());
     const sessions = storage.getSessions();
+    const runsByDate = storage.getRuns().reduce(function (map, run) {
+      (map[run.date] || (map[run.date] = [])).push(run);
+      return map;
+    }, {});
     const sessionsByDate = sessions.reduce(function (map, session) {
       const key = dateKey(new Date(session.startedAt));
       (map[key] || (map[key] = [])).push(session);
@@ -271,17 +277,31 @@
       button.setAttribute("aria-label", day.toLocaleDateString(undefined, { dateStyle: "long" }));
       if (day.getMonth() !== month) button.classList.add("other-month");
       if (key === today) button.classList.add("today");
-      if (sessionsByDate[key]) {
+      if (sessionsByDate[key] || runsByDate[key]) {
         button.classList.add("logged");
-        button.addEventListener("click", function () { openSummary(sessionsByDate[key], day); });
-        button.setAttribute("aria-label", button.getAttribute("aria-label") + ", workout logged");
+        const dayRuns = runsByDate[key] || [];
+        if (dayRuns.length) button.classList.add("run-logged");
+        button.addEventListener("click", function () {
+          if (sessionsByDate[key]) openSummary(sessionsByDate[key], day);
+          if (dayRuns.length) {
+            showToast(dayRuns.map(function (run) {
+              return run.name + " · " + formatClock(run.durationSeconds * 1000) + (run.completed ? "" : " (partial)");
+            }).join(" | "));
+          }
+        });
+        button.setAttribute("aria-label", button.getAttribute("aria-label") +
+          (sessionsByDate[key] ? ", workout logged" : "") + (dayRuns.length ? ", run logged" : ""));
       } else {
         button.disabled = true;
       }
       grid.appendChild(button);
     }
     const monthSessions = sessionsForMonth();
-    $("monthWorkouts").textContent = monthSessions.length;
+    const monthRuns = storage.getRuns().filter(function (run) {
+      const date = new Date(run.startedAt);
+      return date.getFullYear() === year && date.getMonth() === month;
+    });
+    $("monthWorkouts").textContent = monthSessions.length + monthRuns.length;
     $("monthSets").textContent = monthSessions.reduce(function (sum, session) {
       return sum + session.exercises.reduce(function (exerciseSum, exercise) {
         return exerciseSum + exercise.sets.filter(function (set) { return set.startedAt && set.endedAt; }).length;
@@ -296,12 +316,17 @@
     const routines = window.BUILTIN_ROUTINES.concat(storage.getCustomRoutines());
     const container = $("routinePills");
     container.replaceChildren();
+    routines.unshift({ id: "run", name: "🏃 Run", isRun: true });
     routines.forEach(function (routine) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "pill" + (routine.id === activeId ? " active" : "");
+      button.className = "pill" + (routine.isRun ? " run-pill" : "") + (routine.id === activeId ? " active" : "");
       button.textContent = routine.name;
       button.addEventListener("click", function () {
+        if (routine.isRun) {
+          openRun();
+          return;
+        }
         loadRoutine(routine);
         showAllRoutines(routine.id);
       });
@@ -362,14 +387,20 @@
         '</h3><p>' + escapeHtml(exercise.groups.join(" · ")) + '</p><p class="previous-copy">' +
         (previous ? "Previous: " + escapeHtml(previous.weight) + " " + currentWeightUnit() + " × " +
           escapeHtml(previous.reps) + " reps" : "No previous performance") +
-        '</p></div><button type="button" class="check-button" aria-label="Select ' +
+        '</p>' + (exercise.image ? '<img class="exercise-image" loading="lazy" alt="" src="' + escapeHtml(exercise.image) + '">' : "") +
+        (exercise.guide ? '<p class="guide-copy">' + escapeHtml(exercise.guide) + '</p>' : "") +
+        '</div><button type="button" class="check-button" aria-label="Select ' +
         escapeHtml(exercise.name) + '">' + (selectedItem(exercise.id) ? "✓" : "+") +
         '</button></div><div class="exercise-controls"><select aria-label="Variant for ' +
         escapeHtml(exercise.name) + '">' + Object.keys(exercise.variants).map(function (variant) {
           return '<option value="' + escapeHtml(variant) + '"' + (variant === chosen.variant ? " selected" : "") +
             '>' + escapeHtml(exercise.variants[variant]) + '</option>';
-        }).join("") + '</select><input type="number" min="1" max="10" step="1" value="' +
-        Number(chosen.sets || 3) + '" aria-label="Number of sets"><input type="number" min="1" max="100" step="1" value="' +
+        }).join("") + '</select><div class="set-stepper" role="group" aria-label="Sets for ' + escapeHtml(exercise.name) +
+        '"><button type="button" class="step-button" data-set-step="-1" aria-label="Remove a set">−</button>' +
+        '<input type="number" min="1" max="10" step="1" value="' +
+        Number(chosen.sets || state.defaultSets) + '" aria-label="Number of sets">' +
+        '<button type="button" class="step-button" data-set-step="1" aria-label="Add a set">+</button></div>' +
+        '<input type="number" min="1" max="100" step="1" value="' +
         Number(chosen.reps || state.defaultReps) + '" aria-label="Default reps"><select class="rest-select" aria-label="Rest time">' +
         [120, 135, 150, 165, 180].map(function (seconds) {
           return '<option value="' + seconds + '"' + (Number(chosen.rest || state.defaultRest) === seconds ? " selected" : "") + ">" +
@@ -396,7 +427,21 @@
       });
       card.querySelector('input[aria-label="Number of sets"]').addEventListener("change", function (event) {
         const current = selectedItem(exercise.id);
-        if (current) current.sets = Math.max(1, Math.min(10, Number(event.target.value) || 3));
+        if (current) current.sets = Math.max(1, Math.min(10, Number(event.target.value) || state.defaultSets));
+        renderBuilderExercises();
+      });
+      card.querySelectorAll("[data-set-step]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          const input = card.querySelector('input[aria-label="Number of sets"]');
+          const next = Math.max(1, Math.min(10, (Number(input.value) || state.defaultSets) + Number(button.dataset.setStep)));
+          input.value = next;
+          const current = selectedItem(exercise.id);
+          if (current) {
+            current.sets = next;
+            $("selectedCount").textContent = selectedCountText();
+            renderAddons();
+          }
+        });
       });
       card.querySelector('input[aria-label="Default reps"]').addEventListener("change", function (event) {
         const current = selectedItem(exercise.id);
@@ -408,7 +453,61 @@
       });
       $("exercisePicker").appendChild(card);
     });
-    $("selectedCount").textContent = state.selected.reduce(function (sum, item) { return sum + item.sets; }, 0) + " sets · " + state.selected.length + " exercises";
+    $("selectedCount").textContent = selectedCountText();
+    renderAddons();
+  }
+
+  function selectedCountText() {
+    return state.selected.reduce(function (sum, item) { return sum + item.sets; }, 0) + " sets · " + state.selected.length + " exercises";
+  }
+
+  function renderAddons() {
+    const container = $("addonGroups");
+    container.replaceChildren();
+    window.SIDE_ADDONS.forEach(function (group) {
+      const active = group.items.every(function (id) { return Boolean(selectedItem(id)); });
+      const sets = state.addonSets[group.id];
+      const card = document.createElement("article");
+      card.className = "addon-card" + (active ? " selected" : "");
+      card.innerHTML =
+        '<div class="addon-top"><div><h3>' + escapeHtml(group.name) + '</h3><p>' +
+        escapeHtml(group.items.map(function (id) { return exerciseById[id].name; }).join(" · ")) +
+        '</p></div><button type="button" class="addon-toggle' + (active ? " selected" : "") +
+        '" aria-pressed="' + active + '">' + (active ? "Added ✓" : "Add") + '</button></div>' +
+        '<div class="set-stepper large" role="group" aria-label="Sets per ' + escapeHtml(group.name) + ' exercise">' +
+        '<button type="button" class="step-button" data-addon-step="-1" aria-label="Remove a ' + escapeHtml(group.name) + ' set">−</button>' +
+        '<span class="step-value">' + sets + ' sets each</span>' +
+        '<button type="button" class="step-button" data-addon-step="1" aria-label="Add a ' + escapeHtml(group.name) + ' set">+</button></div>';
+      card.querySelector(".addon-toggle").addEventListener("click", function () {
+        if (active) {
+          state.selected = state.selected.filter(function (item) { return group.items.indexOf(item.id) < 0; });
+        } else {
+          group.items.forEach(function (id) {
+            const current = selectedItem(id);
+            if (current) current.sets = sets;
+            else {
+              const definition = exerciseById[id];
+              state.selected.push({
+                id: id, variant: "Free Weight", sets: sets, reps: state.defaultReps,
+                rest: state.defaultRest, image: definition.image || null, guide: definition.guide || null
+              });
+            }
+          });
+        }
+        renderBuilderExercises();
+      });
+      card.querySelectorAll("[data-addon-step]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          state.addonSets[group.id] = Math.max(1, Math.min(10, sets + Number(button.dataset.addonStep)));
+          group.items.forEach(function (id) {
+            const current = selectedItem(id);
+            if (current && active) current.sets = state.addonSets[group.id];
+          });
+          renderBuilderExercises();
+        });
+      });
+      container.appendChild(card);
+    });
   }
 
   function loadRoutine(routine) {
@@ -417,7 +516,11 @@
       const definition = exerciseById[migratedId];
       if (!definition) throw new Error("Routine contains an unavailable exercise: " + item.id);
       const variant = definition.variants[item.variant] ? item.variant : "Free Weight";
-      return { id: migratedId, variant: variant, sets: Number(item.sets || state.defaultSets), reps: Number(item.reps || state.defaultReps), rest: Number(item.rest || state.defaultRest) };
+      return {
+        id: migratedId, variant: variant, sets: Number(item.sets || state.defaultSets),
+        reps: Number(item.reps || state.defaultReps), rest: Number(item.rest || state.defaultRest),
+        image: item.image || null, guide: item.guide || null
+      };
     });
     state.selectedRoutineId = routine.id;
     state.selectedRoutineName = routine.name;
@@ -432,7 +535,8 @@
     state.selected = [];
     state.selectedRoutineId = null;
     state.selectedRoutineName = "";
-    state.defaultSets = 3;
+    state.defaultSets = window.DEFAULT_SETS || 2;
+    state.addonSets = { core: state.defaultSets, neck: state.defaultSets };
     state.defaultReps = 8;
     state.defaultRest = 150;
     state.weighedToday = false;
@@ -471,9 +575,12 @@
       restEndsAt: null,
       exercises: state.selected.map(function (item) {
         const previous = storage.getLastTopSet(item.id, item.variant);
+        const definition = exerciseById[item.id] || {};
         return {
           id: item.id,
           variant: item.variant,
+          image: item.image || definition.image || null,
+          guide: item.guide || definition.guide || null,
           restSeconds: Number(item.rest || state.defaultRest),
           sets: Array.from({ length: Math.max(1, Number(item.sets)) }, function (_, index) {
             return {
@@ -624,6 +731,9 @@
       input.setAttribute("aria-invalid", "false");
     });
     $("runnerVariantName").textContent = definition ? definition.variants[exercise.variant] : "";
+    const guideText = exercise.guide || (definition && definition.guide) || "";
+    $("runnerGuide").textContent = guideText;
+    $("runnerGuide").classList.toggle("hidden", !guideText);
     $("runnerModality").textContent = exercise.variant;
     $("runnerProgress").textContent = "Exercise " + (state.session.currentExerciseIndex + 1) + " of " + state.session.exercises.length;
     $("setCounter").textContent = complete ? "Workout complete" :
@@ -665,6 +775,7 @@
   function renderComplete() {
     $("runnerExercise").textContent = "Workout Complete";
     $("runnerVariantName").textContent = "Save your session to update the calendar.";
+    $("runnerGuide").classList.add("hidden");
     $("runnerProgress").textContent = "All exercises finished";
     $("setCounter").textContent = "Ready to save";
     $("setAction").textContent = "ALL SETS COMPLETE";
@@ -1518,7 +1629,10 @@
         id: existingId || uid("routine-"),
         name: $("routineName").value.trim(),
         items: state.selected.map(function (item) {
-          return { id: item.id, variant: item.variant, sets: item.sets, reps: item.reps || state.defaultReps, rest: item.rest || state.defaultRest };
+          return {
+            id: item.id, variant: item.variant, sets: item.sets, reps: item.reps || state.defaultReps,
+            rest: item.rest || state.defaultRest, image: item.image || null, guide: item.guide || null
+          };
         })
       };
       storage.saveCustomRoutine(routine);
@@ -1671,7 +1785,307 @@
     });
   }
 
+  // ---- Run workout mode ----
+  const RUN_PHASES = {
+    run: { label: "Run / Interval", audio: "run" },
+    stride: { label: "Stride", audio: "run" },
+    walk: { label: "Walk / Easy", audio: "walk" },
+    rest: { label: "Rest / Stop", audio: "off" }
+  };
+
+  const music = {
+    timer: null, nextTime: 0, beat: 0, mode: "off", bpm: 174, muted: false,
+    master: null, bus: null, noise: null
+  };
+
+  function ensureMusicGraph() {
+    const ctx = state.audioContext;
+    if (!ctx) return false;
+    if (!music.master) {
+      music.master = ctx.createGain();
+      music.master.gain.value = music.muted ? 0 : 0.7;
+      music.master.connect(ctx.destination);
+      const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.05), ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let index = 0; index < data.length; index += 1) data[index] = Math.random() * 2 - 1;
+      music.noise = buffer;
+    }
+    return true;
+  }
+
+  function scheduleBeat(time, beatIndex, walking, interval) {
+    const ctx = state.audioContext;
+    const accent = beatIndex % 4 === 0;
+    const kick = ctx.createOscillator();
+    const kickGain = ctx.createGain();
+    kick.frequency.setValueAtTime(accent ? 170 : 140, time);
+    kick.frequency.exponentialRampToValueAtTime(45, time + 0.12);
+    kickGain.gain.setValueAtTime((walking ? 0.5 : 0.95) * (accent ? 1 : 0.8), time);
+    kickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.2);
+    kick.connect(kickGain).connect(music.bus);
+    kick.start(time);
+    kick.stop(time + 0.22);
+    if (walking) return;
+    const hat = ctx.createBufferSource();
+    const filter = ctx.createBiquadFilter();
+    const hatGain = ctx.createGain();
+    hat.buffer = music.noise;
+    filter.type = "highpass";
+    filter.frequency.value = 7000;
+    hatGain.gain.setValueAtTime(0.22, time + interval / 2);
+    hatGain.gain.exponentialRampToValueAtTime(0.001, time + interval / 2 + 0.05);
+    hat.connect(filter).connect(hatGain).connect(music.bus);
+    hat.start(time + interval / 2);
+  }
+
+  function musicScheduler() {
+    const ctx = state.audioContext;
+    if (!ctx || music.mode === "off" || !music.bus) return;
+    const lookahead = document.visibilityState === "visible" ? 0.25 : 1.5;
+    while (music.nextTime < ctx.currentTime + lookahead) {
+      const walking = music.mode === "walk";
+      const bpm = walking ? window.RUN_PROGRAM.bpmRange.walk : music.bpm;
+      const interval = 60 / bpm;
+      scheduleBeat(music.nextTime, music.beat, walking, interval);
+      music.nextTime += interval;
+      music.beat += 1;
+    }
+  }
+
+  function setMusicMode(mode) {
+    if (mode === music.mode) return;
+    music.mode = mode;
+    clearInterval(music.timer);
+    music.timer = null;
+    // Dropping the old bus silences any beats already scheduled for the previous phase.
+    if (music.bus) { music.bus.disconnect(); music.bus = null; }
+    if (mode === "off" || !ensureMusicGraph()) return;
+    const ctx = state.audioContext;
+    music.bus = ctx.createGain();
+    music.bus.connect(music.master);
+    music.beat = 0;
+    music.nextTime = ctx.currentTime + 0.05;
+    music.timer = setInterval(musicScheduler, 25);
+    musicScheduler();
+  }
+
+  function setMusicMuted(muted) {
+    music.muted = muted;
+    if (music.master && state.audioContext) {
+      music.master.gain.setTargetAtTime(muted ? 0 : 0.7, state.audioContext.currentTime, 0.02);
+    }
+    $("runMute").textContent = muted ? "Sound muted" : "Sound on";
+    $("runMute").setAttribute("aria-pressed", String(muted));
+  }
+
+  function runSegments() {
+    return window.RUN_PROGRAM.build(Number($("runWeek").value), Number($("runDay").value));
+  }
+
+  function renderRunPlan() {
+    const run = state.run;
+    const segments = run ? run.segments : runSegments();
+    $("runDescription").textContent = window.RUN_PROGRAM.describe(Number($("runWeek").value), Number($("runDay").value));
+    $("runTotal").textContent = formatClock(segments.reduce(function (sum, item) { return sum + item.seconds; }, 0) * 1000) + " total";
+    $("runSteps").innerHTML = segments.map(function (item, index) {
+      const status = run && index < run.index ? " done" : (run && index === run.index ? " current" : "");
+      return '<li class="run-step ' + item.phase + status + '"><span>' + escapeHtml(item.label) +
+        '<small>' + escapeHtml(RUN_PHASES[item.phase].label + (item.note ? " · " + item.note : "")) +
+        '</small></span><strong>' + formatClock(item.seconds * 1000) + '</strong></li>';
+    }).join("");
+  }
+
+  function renderRunCard() {
+    const run = state.run;
+    const card = $("runCard");
+    if (!run) {
+      card.dataset.phase = "idle";
+      $("runPhase").textContent = "Ready";
+      $("runClock").textContent = "00:00";
+      $("runSegment").textContent = "Press Start";
+      $("runNote").textContent = "";
+      $("runNext").textContent = "";
+      $("runStart").textContent = "Start";
+    } else {
+      const current = run.segments[run.index];
+      card.dataset.phase = run.running ? current.phase : "paused";
+      $("runPhase").textContent = (run.running ? "" : "Paused · ") + RUN_PHASES[current.phase].label;
+      $("runSegment").textContent = current.label;
+      $("runNote").textContent = current.note;
+      const next = run.segments[run.index + 1];
+      $("runNext").textContent = next ? "Next: " + next.label + " (" + formatClock(next.seconds * 1000) + ")" : "Last segment";
+      $("runStart").textContent = run.running ? "Pause" : "Resume";
+    }
+    $("runSkip").disabled = !run;
+    $("runFinish").disabled = !run;
+    $("runWeek").disabled = Boolean(run);
+    $("runDay").disabled = Boolean(run);
+    renderRunPlan();
+  }
+
+  function applyRunAudio() {
+    const run = state.run;
+    if (!run || !run.running) setMusicMode("off");
+    else setMusicMode(RUN_PHASES[run.segments[run.index].phase].audio);
+  }
+
+  function beginRunSegment(run) {
+    run.endsAt = Date.now() + run.segments[run.index].seconds * 1000;
+  }
+
+  async function startOrPauseRun() {
+    const run = state.run;
+    if (!run) {
+      await unlockAudio();
+      state.run = {
+        segments: runSegments(), index: 0, running: true, startedAt: Date.now(), pausedTotal: 0,
+        pausedAt: null, completed: 0, week: Number($("runWeek").value), day: Number($("runDay").value),
+        endsAt: 0, remaining: 0, timerId: null
+      };
+      beginRunSegment(state.run);
+      state.run.timerId = setInterval(runTick, 250);
+      acquireRunWakeLock();
+      chime();
+    } else if (run.running) {
+      run.running = false;
+      run.pausedAt = Date.now();
+      run.remaining = Math.max(0, run.endsAt - run.pausedAt);
+    } else {
+      await unlockAudio();
+      run.pausedTotal += Date.now() - run.pausedAt;
+      run.pausedAt = null;
+      run.endsAt = Date.now() + run.remaining;
+      run.running = true;
+    }
+    applyRunAudio();
+    renderRunCard();
+    runTick();
+  }
+
+  async function acquireRunWakeLock() {
+    if (state.wakeLock || document.visibilityState !== "visible" || !("wakeLock" in navigator)) return;
+    try {
+      state.wakeLock = await navigator.wakeLock.request("screen");
+      state.wakeLock.addEventListener("release", function () { state.wakeLock = null; });
+    } catch (error) {
+      console.info("Screen wake lock unavailable:", error.message);
+    }
+  }
+
+  function runTick() {
+    const run = state.run;
+    if (!run) return;
+    const remaining = run.running ? run.endsAt - Date.now() : run.remaining;
+    $("runClock").textContent = formatClock(Math.ceil(remaining / 1000) * 1000);
+    if (run.running && remaining <= 0) advanceRun(true);
+  }
+
+  function advanceRun(completedSegment) {
+    const run = state.run;
+    if (completedSegment) run.completed += 1;
+    run.index += 1;
+    if (run.index >= run.segments.length) {
+      finishRun();
+      return;
+    }
+    beginRunSegment(run);
+    chime();
+    applyRunAudio();
+    renderRunCard();
+  }
+
+  function endRunSession() {
+    const run = state.run;
+    if (run) clearInterval(run.timerId);
+    state.run = null;
+    setMusicMode("off");
+    if (!state.session) releaseWakeLock();
+    renderRunCard();
+  }
+
+  function finishRun() {
+    const run = state.run;
+    if (!run) return;
+    const endedAt = Date.now();
+    const pausedExtra = run.running ? 0 : endedAt - (run.pausedAt || endedAt);
+    const allDone = run.completed >= run.segments.length;
+    const week = run.week;
+    const day = run.day;
+    const dayName = window.RUN_PROGRAM.days.find(function (item) { return item.id === day; }).name;
+    const logged = run.completed > 0;
+    const entry = {
+      id: uid("run-"),
+      date: dateKey(new Date(run.startedAt)),
+      startedAt: run.startedAt,
+      endedAt: endedAt,
+      week: week,
+      day: day,
+      name: "Week " + week + " · " + dayName,
+      description: window.RUN_PROGRAM.describe(week, day),
+      durationSeconds: Math.max(0, Math.round((endedAt - run.startedAt - run.pausedTotal - pausedExtra) / 1000)),
+      completedSegments: run.completed,
+      totalSegments: run.segments.length,
+      completed: allDone,
+      bpm: music.bpm
+    };
+    endRunSession();
+    if (!logged) {
+      showToast("Run ended — nothing completed to log.");
+      return;
+    }
+    if (safely(function () { return storage.saveRun(entry); })) {
+      showToast(allDone ? "Run complete and logged!" : "Partial run logged.");
+      renderCalendar();
+    }
+  }
+
+  function setRunBpm(bpm) {
+    const range = window.RUN_PROGRAM.bpmRange;
+    music.bpm = Math.max(range.min, Math.min(range.max, Math.round(bpm)));
+    $("bpmValue").textContent = music.bpm + " BPM";
+    safely(function () { storage.saveRunSettings({ bpm: music.bpm, muted: music.muted }); });
+  }
+
+  function openRun() {
+    if (!$("runWeek").options.length) {
+      for (let week = 1; week <= window.RUN_PROGRAM.weeks; week += 1) {
+        $("runWeek").add(new Option("Week " + week, week));
+      }
+      window.RUN_PROGRAM.days.forEach(function (day) { $("runDay").add(new Option(day.name, day.id)); });
+      const settings = storage.getRunSettings();
+      music.bpm = settings.bpm;
+      $("bpmValue").textContent = music.bpm + " BPM";
+      setMusicMuted(settings.muted);
+    }
+    renderRunCard();
+    setView("run");
+  }
+
+  async function leaveRun() {
+    if (state.run && !await confirmAction("A run is in progress. End it without logging?",
+      "End run", "End Run", true, "Keep Running")) return;
+    endRunSession();
+    setView("home");
+    renderCalendar();
+  }
+
+  function bindRunEvents() {
+    $("runBack").addEventListener("click", leaveRun);
+    $("runWeek").addEventListener("change", renderRunCard);
+    $("runDay").addEventListener("change", renderRunCard);
+    $("runStart").addEventListener("click", startOrPauseRun);
+    $("runSkip").addEventListener("click", function () { if (state.run) advanceRun(false); });
+    $("runFinish").addEventListener("click", finishRun);
+    $("bpmMinus").addEventListener("click", function () { setRunBpm(music.bpm - 1); });
+    $("bpmPlus").addEventListener("click", function () { setRunBpm(music.bpm + 1); });
+    $("runMute").addEventListener("click", function () {
+      setMusicMuted(!music.muted);
+      safely(function () { storage.saveRunSettings({ bpm: music.bpm, muted: music.muted }); });
+    });
+  }
+
   function bindEvents() {
+    bindRunEvents();
     $("homeButton").addEventListener("click", function () {
       if (state.session) persistSession();
       setView("home");
@@ -1895,7 +2309,7 @@
   function init() {
     bindEvents();
     renderCalendar();
-    $("appVersion").textContent = "IronLog 1.8.0 · cache v8";
+    $("appVersion").textContent = "IronLog 1.9.0 · cache v9";
     if (!navigator.bluetooth) {
       $("connectHr").classList.add("hidden");
       $("bluetoothHint").classList.remove("hidden");

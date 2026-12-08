@@ -151,8 +151,43 @@ legend { padding: 0 6px; color: var(--text); font-weight: 800; }
 .exercise-choice h3 { font-size: .98rem; margin-bottom: 4px; }
 .exercise-choice p { color: var(--muted); font-size: .72rem; margin-bottom: 10px; }
 .exercise-choice p.previous-copy { color: var(--green); margin-top: -5px; margin-bottom: 10px; }
-.exercise-controls { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px 78px; gap: 8px; }
+.exercise-controls { display: grid; grid-template-columns: minmax(0, 1fr) 150px 72px 78px; gap: 8px; align-items: center; }
 .exercise-controls select, .exercise-controls input { min-height: 42px; padding: 8px; font-size: .8rem; }
+.exercise-choice p.guide-copy, .guide-copy { color: var(--muted); font-size: .72rem; line-height: 1.4; margin: 0 0 10px; }
+.exercise-image { display: block; max-width: 100%; max-height: 140px; border-radius: 10px; margin-bottom: 8px; object-fit: cover; }
+.set-stepper { display: grid; grid-template-columns: 48px minmax(40px, 1fr) 48px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.set-stepper .step-button { min-height: 48px; border: 0; background: var(--surface-3); color: var(--text); font-size: 1.6rem; font-weight: 850; cursor: pointer; }
+.set-stepper .step-button:active { background: var(--green-dark); }
+.set-stepper input { border: 0; border-radius: 0; text-align: center; font-weight: 850; min-width: 0; min-height: 48px; font-size: 1rem; }
+.set-stepper.large { max-width: 280px; }
+.step-value { display: grid; place-items: center; font-weight: 850; font-size: .95rem; background: var(--surface-2); }
+.addon-groups { display: grid; gap: 10px; margin-top: 10px; }
+.addon-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--surface-2); display: grid; gap: 10px; }
+.addon-card.selected { border-color: var(--green); }
+.addon-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.addon-card h3 { font-size: 1rem; margin: 0 0 4px; }
+.addon-card p { color: var(--muted); font-size: .72rem; margin: 0; }
+.addon-toggle { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-3); color: var(--text); font-weight: 800; cursor: pointer; }
+.addon-toggle.selected { background: var(--green); border-color: var(--green); color: #062014; }
+.pill.run-pill { border-color: var(--blue); }
+.calendar-day.run-logged { background: var(--green); color: #062014; }
+.calendar-day.run-logged::after { background: #062014; }
+.run-audio { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+.run-card { text-align: center; border-left: 6px solid var(--line); }
+.run-card[data-phase="run"], .run-card[data-phase="stride"] { border-left-color: var(--red); }
+.run-card[data-phase="walk"] { border-left-color: var(--green); }
+.run-card[data-phase="rest"] { border-left-color: var(--blue); }
+.run-card .timer-readout { font-size: 4rem; }
+.run-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.run-controls .primary-button { grid-column: 1 / -1; min-height: 60px; font-size: 1.1rem; }
+.run-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.run-step { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border-left: 4px solid var(--line); font-size: .85rem; }
+.run-step small { display: block; color: var(--muted); font-size: .7rem; }
+.run-step.run, .run-step.stride { border-left-color: var(--red); }
+.run-step.walk { border-left-color: var(--green); }
+.run-step.rest { border-left-color: var(--blue); }
+.run-step.done { opacity: .45; }
+.run-step.current { background: var(--surface-3); outline: 1px solid var(--green); }
 .search-field { margin: 0 0 8px; }
 .builder-options { display: grid; grid-template-columns: 100px 100px 110px minmax(180px, 1fr); gap: 12px; align-items: end; margin-top: 12px; }
 .builder-options > label { margin-top: 0; }
@@ -313,7 +348,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .78); backdrop-filter: blur(4px); }
 @media (max-width: 479px) {
   .builder-options { grid-template-columns: 1fr; }
   .exercise-controls { grid-template-columns: 1fr 1fr 1fr; }
-  .exercise-controls > select:first-child { grid-column: 1 / -1; }
+  .exercise-controls > select:first-child, .exercise-controls > .set-stepper { grid-column: 1 / -1; }
+  .set-stepper { max-width: none; }
   .runner-utilities { grid-template-columns: repeat(2, 1fr); }
   dialog.bottom-sheet {
     width: 100%; max-width: 100%; max-height: calc(100dvh - env(safe-area-inset-top));
