@@ -68,7 +68,7 @@
           <div class="pill-list" id="routinePills"></div>
           <div class="builder-options">
             <label>Default sets for today
-              <input id="defaultSets" type="number" min="1" max="10" step="1" value="3">
+              <input id="defaultSets" type="number" min="1" max="10" step="1" value="2">
             </label>
             <label>Default reps for today
               <input id="defaultReps" type="number" min="1" max="100" step="1" value="8">
@@ -94,6 +94,13 @@
             </fieldset>
           </div>
         </section>
+        <section class="panel" aria-labelledby="addonHeading">
+          <div class="section-title">
+            <h2 id="addonHeading">Side Add-Ons (Optional)</h2>
+          </div>
+          <p class="muted">Append Core or Neck work to today's main workout.</p>
+          <div class="addon-groups" id="addonGroups"></div>
+        </section>
         <section class="panel">
           <label class="search-field">Search exercises
             <input id="exerciseSearch" type="search" placeholder="Search by movement or muscle" autocomplete="off">
@@ -111,6 +118,51 @@
           <button class="secondary-button" id="saveRoutine" type="button">Save Custom Routine</button>
           <button class="primary-button" id="startWorkout" type="button">Start Workout</button>
         </div>
+      </section>
+
+      <section class="view" id="runView" aria-labelledby="runHeading">
+        <div class="view-heading">
+          <div>
+            <p class="eyebrow">8-week program</p>
+            <h1 id="runHeading">Run Workout</h1>
+          </div>
+          <button class="small-button" id="runBack" type="button">Back</button>
+        </div>
+        <section class="panel">
+          <div class="builder-options">
+            <label>Week
+              <select id="runWeek"></select>
+            </label>
+            <label>Day
+              <select id="runDay"></select>
+            </label>
+          </div>
+          <p class="muted" id="runDescription"></p>
+          <div class="run-audio">
+            <div class="set-stepper large" role="group" aria-label="Cadence BPM">
+              <button type="button" class="step-button" id="bpmMinus" aria-label="Lower BPM">−</button>
+              <span class="step-value" id="bpmValue">174 BPM</span>
+              <button type="button" class="step-button" id="bpmPlus" aria-label="Raise BPM">+</button>
+            </div>
+            <button type="button" class="secondary-button" id="runMute" aria-pressed="false">Sound on</button>
+          </div>
+        </section>
+        <section class="runner-card run-card" id="runCard" data-phase="idle">
+          <p class="eyebrow" id="runPhase">Ready</p>
+          <div class="timer-readout" id="runClock">00:00</div>
+          <h2 id="runSegment">Press Start</h2>
+          <p class="muted" id="runNote"></p>
+          <p class="muted" id="runNext"></p>
+          <div class="run-controls">
+            <button class="primary-button" id="runStart" type="button">Start</button>
+            <button class="secondary-button" id="runSkip" type="button" disabled>Skip</button>
+            <button class="secondary-button" id="runFinish" type="button" disabled>Finish &amp; Log</button>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="section-title"><h2>Session plan</h2><span class="muted" id="runTotal"></span></div>
+          <ol class="run-steps" id="runSteps"></ol>
+        </section>
       </section>
 
       <section class="view runner-view" id="runnerView" aria-labelledby="runnerExercise">
@@ -131,6 +183,7 @@
               <p class="eyebrow" id="runnerProgress">Exercise 1 of 1</p>
               <h1 id="runnerExercise">Exercise</h1>
               <p class="muted" id="runnerVariantName">Variant</p>
+              <p class="guide-copy hidden" id="runnerGuide"></p>
             </div>
             <span class="modality-pill" id="runnerModality">Free Weight</span>
           </div>
