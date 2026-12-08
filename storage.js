@@ -5,7 +5,8 @@
     profile: "ironlog.profile",
     sessions: "ironlog.sessions",
     active: "ironlog.activeSession",
-    routines: "ironlog.customRoutines"
+    routines: "ironlog.customRoutines",
+    weighIns: "ironlog.weighIns"
   };
 
   function read(key, fallback) {
@@ -33,12 +34,19 @@
   }
 
   function getProfile() {
-    return read(KEYS.profile, null);
+    const profile = read(KEYS.profile, null);
+    if (profile && !profile.birthDate && Number.isFinite(Number(profile.age))) {
+      profile.birthDate = (new Date().getFullYear() - Number(profile.age)) + "-01-01";
+    }
+    return profile;
   }
 
   function saveProfile(profile) {
+    const legacyBirthDate = Number.isFinite(Number(profile.age)) && profile.age
+      ? (new Date().getFullYear() - Number(profile.age)) + "-01-01"
+      : "";
     const normalized = {
-      age: Number(profile.age),
+      birthDate: String(profile.birthDate || legacyBirthDate || ""),
       heightUnit: profile.heightUnit === "imperial" ? "imperial" : "metric",
       heightFeet: Number(profile.heightFeet || 0),
       heightInches: Number(profile.heightInches || 0),
@@ -47,13 +55,56 @@
       weight: Number(profile.weight),
       bodyFat: Number(profile.bodyFat)
     };
-    if (!Number.isFinite(normalized.age) || normalized.age < 10 || normalized.age > 100 ||
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized.birthDate) || !Number.isFinite(Date.parse(normalized.birthDate + "T00:00:00")) ||
+        calculateAge(normalized.birthDate) < 10 || calculateAge(normalized.birthDate) > 100 ||
         !Number.isFinite(normalized.weight) || normalized.weight <= 0 ||
         !Number.isFinite(normalized.bodyFat) || normalized.bodyFat < 1 || normalized.bodyFat > 70) {
       throw new Error("Enter a valid age, body weight, and body fat percentage.");
     }
     write(KEYS.profile, normalized);
     return normalized;
+  }
+
+  function calculateAge(birthDate, onDate) {
+    if (!birthDate) return 0;
+    const birth = new Date(birthDate + "T00:00:00");
+    const current = onDate || new Date();
+    if (!Number.isFinite(birth.getTime())) return 0;
+    let age = current.getFullYear() - birth.getFullYear();
+    const birthdayPassed = current.getMonth() > birth.getMonth() ||
+      (current.getMonth() === birth.getMonth() && current.getDate() >= birth.getDate());
+    if (!birthdayPassed) age -= 1;
+    return Math.max(0, age);
+  }
+
+  function getWeighIns() {
+    return read(KEYS.weighIns, []);
+  }
+
+  function getWeighIn(date) {
+    return getWeighIns().find(function (entry) { return entry.date === date; }) || null;
+  }
+
+  function logWeighIn(date, weight) {
+    const profile = getProfile();
+    if (!profile) throw new Error("Save your profile before logging a weigh-in.");
+    const numericWeight = Number(weight);
+    if (!Number.isFinite(numericWeight) || numericWeight <= 0) throw new Error("Enter a valid body weight.");
+    const weighIns = getWeighIns();
+    const entry = {
+      date: date,
+      weight: numericWeight,
+      unit: profile.weightUnit,
+      loggedAt: Date.now()
+    };
+    const existing = weighIns.findIndex(function (item) { return item.date === date; });
+    if (existing >= 0) weighIns[existing] = entry;
+    else weighIns.push(entry);
+    weighIns.sort(function (a, b) { return a.date.localeCompare(b.date); });
+    profile.weight = numericWeight;
+    write(KEYS.weighIns, weighIns);
+    write(KEYS.profile, profile);
+    return entry;
   }
 
   function getSessions() {
@@ -192,7 +243,8 @@
       profile: getProfile(),
       sessions: getSessions(),
       activeSession: getActiveSession(),
-      customRoutines: getCustomRoutines()
+      customRoutines: getCustomRoutines(),
+      weighIns: getWeighIns()
     }, null, 2);
   }
 
@@ -207,9 +259,13 @@
         !Array.isArray(data.customRoutines)) {
       throw new Error("This does not look like an IronLog backup.");
     }
+    if (data.weighIns && !Array.isArray(data.weighIns)) {
+      throw new Error("The backup weigh-in log is invalid.");
+    }
     if (data.profile) saveProfile(data.profile);
     write(KEYS.sessions, data.sessions);
     write(KEYS.routines, data.customRoutines || []);
+    write(KEYS.weighIns, data.weighIns || []);
     if (data.activeSession) saveActiveSession(data.activeSession);
     else discardActiveSession();
     return data;
@@ -218,6 +274,10 @@
   window.IronStorage = {
     getProfile: getProfile,
     saveProfile: saveProfile,
+    calculateAge: calculateAge,
+    getWeighIns: getWeighIns,
+    getWeighIn: getWeighIn,
+    logWeighIn: logWeighIn,
     getSessions: getSessions,
     saveSession: saveSession,
     getActiveSession: getActiveSession,

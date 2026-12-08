@@ -60,10 +60,23 @@
           <button class="small-button" id="cancelBuilder" type="button">Cancel</button>
         </div>
         <section class="panel">
-          <label class="field-label" for="sessionName">Session name</label>
-          <input id="sessionName" type="text" maxlength="60" value="Workout Today" autocomplete="off">
-          <p class="field-label">Load a routine</p>
+          <p class="field-label">What kind of routine are you doing today?</p>
           <div class="pill-list" id="routinePills"></div>
+          <div class="builder-options">
+            <label>Default sets for today
+              <input id="defaultSets" type="number" min="1" max="10" step="1" value="3">
+            </label>
+            <fieldset class="weigh-in">
+              <legend>Did you weigh yourself today?</legend>
+              <div class="segmented" role="group" aria-label="Weighed today">
+                <button type="button" class="segment active" id="weighedNo">No</button>
+                <button type="button" class="segment" id="weighedYes">Yes</button>
+              </div>
+              <label id="todayWeightWrap" class="hidden">Today's weight
+                <input id="todayWeightInput" type="number" inputmode="decimal" min="20" max="700" step="0.1">
+              </label>
+            </fieldset>
+          </div>
         </section>
         <section class="panel">
           <div class="section-title">
@@ -160,7 +173,7 @@
         <button class="close-button" value="cancel" aria-label="Close profile">×</button>
       </div>
       <div class="form-grid">
-        <label>Age <input id="profileAge" type="number" inputmode="numeric" min="10" max="100" required></label>
+        <label>Birthday <input id="profileBirthDate" type="date" required></label>
         <label>Estimated body fat % <input id="profileBodyFat" type="number" inputmode="decimal" min="1" max="70" step="0.1" required></label>
       </div>
       <fieldset>
@@ -230,9 +243,14 @@
   <dialog id="routineDialog">
     <form method="dialog" id="routineForm">
       <div class="dialog-heading">
-        <div><p class="eyebrow">Reusable workout</p><h2>Save Custom Routine</h2></div>
+        <div><p class="eyebrow">Reusable workout</p><h2>Save or Update Routine</h2></div>
         <button class="close-button" value="cancel" type="button" data-close="routineDialog" aria-label="Cancel">×</button>
       </div>
+      <label>Custom routine
+        <select id="existingRoutineSelect">
+          <option value="">New custom routine</option>
+        </select>
+      </label>
       <label>Routine name <input id="routineName" type="text" maxlength="60" required></label>
       <button class="primary-button" type="submit" value="default">Save Routine</button>
     </form>

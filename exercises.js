@@ -91,14 +91,29 @@
       variants: variants("Single-Leg Bodyweight Calf Raise", "Standing DB / BB Calf Raise", "Seated / Standing Calf Raise Machine")
     },
     {
-      id: "core", name: "Core", groups: ["Core"],
+      id: "cable-crunch", name: "Cable Crunch", groups: ["Core"],
       type: "isolation",
-      variants: variants("Hanging Leg Raise / Plank", "Weighted Crunch", "Cable Crunch")
+      variants: variants("Ab Crunch / Hollow Body Hold", "Weighted Crunch / Ab Wheel", "Kneeling Cable Crunch")
     },
     {
-      id: "neck", name: "Neck", groups: ["Neck"],
+      id: "cable-twists", name: "Cable Twists", groups: ["Core"],
       type: "isolation",
-      variants: variants("Isometric Neck Hold", "Plate Neck Flexion / Extension", "Neck Harness / Machine")
+      variants: variants("Russian Twist / Bicycle Crunch", "Dumbbell / Plate Russian Twist", "Standing Cable Twist / Pallof Press")
+    },
+    {
+      id: "cable-oblique-pulls", name: "Cable Oblique Pulls (Box)", groups: ["Core"],
+      type: "isolation",
+      variants: variants("Side Plank Hip Dip", "Dumbbell Side Bend", "Box-Stance Upward Cable Oblique Pull")
+    },
+    {
+      id: "neck-up-down", name: "Neck Up-and-Downs", groups: ["Neck"],
+      type: "isolation",
+      variants: variants("Bodyweight Nod / Chin Tuck & Extension", "Plate Neck Flexion / Extension", "4-Way Neck Machine (Flexion / Extension)")
+    },
+    {
+      id: "neck-side-to-side", name: "Neck Side-to-Sides", groups: ["Neck"],
+      type: "isolation",
+      variants: variants("Bodyweight Ear-to-Shoulder Lateral Tilt", "Plate / Dumbbell Lateral Neck Raise", "4-Way Neck Machine (Lateral Flexion)")
     }
   ];
 
@@ -107,13 +122,6 @@
   };
 
   const routines = [
-    {
-      id: "back-biceps-18", name: "Back & Biceps 18-Set",
-      items: [
-        item("lat-pulldown", 3), item("seated-row", 3), item("lat-pullover", 3),
-        item("rear-delt-fly", 3), item("behind-back-curl", 3), item("preacher-hammer-curl", 3)
-      ]
-    },
     {
       id: "push", name: "Push",
       items: [
@@ -132,7 +140,7 @@
       id: "legs", name: "Legs",
       items: [
         item("squat", 4), item("romanian-deadlift", 4), item("leg-extension", 3),
-        item("calf-raise", 4), item("core", 3)
+        item("calf-raise", 4), item("cable-crunch", 3)
       ]
     },
     {
@@ -147,8 +155,8 @@
       id: "full-body", name: "Full Body",
       items: [
         item("squat", 3), item("flat-bench-press", 3), item("seated-row", 3),
-        item("romanian-deadlift", 3), item("overhead-press", 3), item("core", 3),
-        item("calf-raise", 3), item("neck", 2)
+        item("romanian-deadlift", 3), item("overhead-press", 3), item("cable-crunch", 3),
+        item("calf-raise", 3), item("neck-up-down", 2), item("neck-side-to-side", 2)
       ]
     }
   ];

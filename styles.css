@@ -148,6 +148,12 @@ legend { padding: 0 6px; color: var(--text); font-weight: 800; }
 .exercise-choice p { color: var(--muted); font-size: .72rem; margin-bottom: 10px; }
 .exercise-controls { display: grid; grid-template-columns: 1fr 86px; gap: 8px; }
 .exercise-controls select, .exercise-controls input { min-height: 42px; padding: 8px; font-size: .8rem; }
+.builder-options { display: grid; grid-template-columns: minmax(110px, .55fr) 1fr; gap: 12px; align-items: end; margin-top: 12px; }
+.builder-options > label { margin-top: 0; }
+.weigh-in { margin: 0; }
+.weigh-in .segmented { display: inline-flex; }
+.weigh-in .segment { min-width: 64px; }
+.weigh-in label { margin-top: 10px; }
 .check-button { width: 30px; min-width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); }
 .check-button.selected { background: var(--green); border-color: var(--green); color: #062014; }
 .builder-footer { display: grid; gap: 9px; padding: 4px 0 20px; }
@@ -237,6 +243,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .78); backdrop-filter: blur(4px); }
   .runner-card { padding: 28px; }
   .runner-view { max-width: 720px; margin: 0 auto; }
   .summary-metrics { grid-template-columns: repeat(4, 1fr); }
+}
+
+@media (max-width: 479px) {
+  .builder-options { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

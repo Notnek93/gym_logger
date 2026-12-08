@@ -11,6 +11,10 @@
     calendarDate: new Date(),
     filters: new Set(),
     selected: [],
+    selectedRoutineId: null,
+    selectedRoutineName: "",
+    defaultSets: 3,
+    weighedToday: false,
     session: null,
     timerId: null,
     wakeLock: null,
@@ -75,7 +79,8 @@
 
   function openProfile() {
     const profile = storage.getProfile();
-    $("profileAge").value = profile ? profile.age : "";
+    $("profileBirthDate").value = profile ? profile.birthDate : "";
+    $("profileBirthDate").max = dateKey(new Date());
     $("profileBodyFat").value = profile ? profile.bodyFat : "";
     $("profileWeight").value = profile ? profile.weight : "";
     const heightUnit = profile ? profile.heightUnit : "imperial";
@@ -111,7 +116,7 @@
     }
     safely(function () {
       storage.saveProfile({
-        age: $("profileAge").value,
+        birthDate: $("profileBirthDate").value,
         bodyFat: $("profileBodyFat").value,
         weight: $("profileWeight").value,
         heightUnit: heightUnit,
@@ -201,7 +206,8 @@
   }
 
   function renderBuilder() {
-    showAllRoutines(null);
+    showAllRoutines(state.selectedRoutineId);
+    $("defaultSets").value = state.defaultSets;
     const filterContainer = $("muscleFilters");
     filterContainer.replaceChildren();
     window.EXERCISE_GROUPS.forEach(function (group) {
@@ -230,7 +236,7 @@
     });
     $("exercisePicker").replaceChildren();
     exercises.forEach(function (exercise) {
-      const chosen = selectedItem(exercise.id) || { id: exercise.id, variant: "Free Weight", sets: 3 };
+      const chosen = selectedItem(exercise.id) || { id: exercise.id, variant: "Free Weight", sets: state.defaultSets };
       const card = document.createElement("article");
       card.className = "exercise-choice" + (selectedItem(exercise.id) ? " selected" : "");
       card.innerHTML =
@@ -252,7 +258,7 @@
         else state.selected.push({
           id: exercise.id,
           variant: card.querySelector("select").value,
-          sets: Math.max(1, Number(card.querySelector("input").value) || 3)
+          sets: Math.max(1, Number(card.querySelector("input").value) || state.defaultSets)
         });
         renderBuilderExercises();
       });
@@ -271,9 +277,11 @@
 
   function loadRoutine(routine) {
     state.selected = routine.items.map(function (item) {
-      return { id: item.id, variant: item.variant || "Free Weight", sets: Number(item.sets || 3) };
+      const migratedId = item.id === "core" ? "cable-crunch" : (item.id === "neck" ? "neck-up-down" : item.id);
+      return { id: migratedId, variant: item.variant || "Free Weight", sets: Number(item.sets || 3) };
     });
-    $("sessionName").value = routine.name;
+    state.selectedRoutineId = routine.id;
+    state.selectedRoutineName = routine.name;
     renderBuilderExercises();
   }
 
@@ -283,8 +291,17 @@
       return;
     }
     state.selected = [];
+    state.selectedRoutineId = null;
+    state.selectedRoutineName = "";
+    state.defaultSets = 3;
+    state.weighedToday = false;
     state.filters.clear();
-    $("sessionName").value = "Workout Today";
+    $("weighedNo").classList.add("active");
+    $("weighedYes").classList.remove("active");
+    $("todayWeightWrap").classList.add("hidden");
+    const profile = storage.getProfile();
+    const weighIn = storage.getWeighIn(dateKey(new Date()));
+    $("todayWeightInput").value = weighIn ? weighIn.weight : profile.weight;
     renderBuilder();
     setView("builder");
   }
@@ -294,10 +311,16 @@
       showToast("Choose at least one exercise.");
       return;
     }
+    if (state.weighedToday) {
+      const logged = safely(function () {
+        return storage.logWeighIn(dateKey(new Date()), $("todayWeightInput").value);
+      });
+      if (!logged) return;
+    }
     const now = Date.now();
     state.session = {
       id: uid("session-"),
-      name: $("sessionName").value.trim() || "Workout Today",
+      name: state.selectedRoutineName || "Workout Today",
       startedAt: now,
       endedAt: null,
       currentExerciseIndex: 0,
@@ -457,13 +480,18 @@
     action.classList.toggle("end", isActive);
     action.disabled = complete;
     const setNumber = set ? set.number : 1;
-    let actionLabel = "START SET " + setNumber;
+    let actionLabel = "START SET " + setNumber + " OF " + exercise.sets.length;
     if (complete) actionLabel = "ALL SETS COMPLETE";
-    else if (isActive) actionLabel = "END SET " + setNumber;
+    else if (isActive) actionLabel = "END SET " + setNumber + " OF " + exercise.sets.length;
     else if (isRest) {
-      actionLabel = setNumber < exercise.sets.length
-        ? "START SET " + (setNumber + 1)
-        : (state.session.currentExerciseIndex < state.session.exercises.length - 1 ? "NEXT EXERCISE" : "FINISH SETS");
+      if (setNumber < exercise.sets.length) {
+        actionLabel = "START SET " + (setNumber + 1) + " OF " + exercise.sets.length;
+      } else {
+        const nextExercise = state.session.exercises[state.session.currentExerciseIndex + 1];
+        actionLabel = nextExercise && Array.isArray(nextExercise.sets)
+          ? "NEXT: START SET 1 OF " + nextExercise.sets.length
+          : "FINISH SETS";
+      }
     }
     action.textContent = actionLabel;
     renderPrevious(exercise, set);
@@ -664,7 +692,7 @@
   function hrZone(bpm) {
     const profile = storage.getProfile();
     if (!profile || !bpm) return { number: null, label: "—" };
-    const max = 220 - Number(profile.age);
+    const max = 220 - storage.calculateAge(profile.birthDate);
     const percent = bpm / max * 100;
     let number = 1;
     if (percent >= 90) number = 5;
@@ -790,18 +818,41 @@
       return;
     }
     safely(function () {
+      const existingId = $("existingRoutineSelect").value;
       const routine = {
-        id: uid("routine-"),
+        id: existingId || uid("routine-"),
         name: $("routineName").value.trim(),
         items: state.selected.map(function (item) {
           return { id: item.id, variant: item.variant, sets: item.sets };
         })
       };
       storage.saveCustomRoutine(routine);
+      state.selectedRoutineId = routine.id;
+      state.selectedRoutineName = routine.name;
       $("routineDialog").close();
       showAllRoutines(routine.id);
-      showToast("Custom routine saved.");
+      showToast(existingId ? "Custom routine updated." : "Custom routine saved.");
     });
+  }
+
+  function populateCustomRoutineSelect() {
+    const select = $("existingRoutineSelect");
+    select.replaceChildren();
+    const newOption = document.createElement("option");
+    newOption.value = "";
+    newOption.textContent = "New custom routine";
+    select.appendChild(newOption);
+    storage.getCustomRoutines().forEach(function (routine) {
+      const option = document.createElement("option");
+      option.value = routine.id;
+      option.textContent = routine.name;
+      select.appendChild(option);
+    });
+    const selectedIsCustom = storage.getCustomRoutines().some(function (routine) {
+      return routine.id === state.selectedRoutineId;
+    });
+    select.value = selectedIsCustom ? state.selectedRoutineId : "";
+    $("routineName").value = selectedIsCustom ? state.selectedRoutineName : "";
   }
 
   function downloadBackup() {
@@ -845,6 +896,25 @@
     $("workoutToday").addEventListener("click", openBuilder);
     $("cancelBuilder").addEventListener("click", function () { setView("home"); });
     $("startWorkout").addEventListener("click", startWorkout);
+    $("defaultSets").addEventListener("change", function () {
+      state.defaultSets = Math.max(1, Math.min(10, Number(this.value) || 3));
+      this.value = state.defaultSets;
+      state.selected.forEach(function (item) { item.sets = state.defaultSets; });
+      renderBuilderExercises();
+    });
+    $("weighedNo").addEventListener("click", function () {
+      state.weighedToday = false;
+      $("weighedNo").classList.add("active");
+      $("weighedYes").classList.remove("active");
+      $("todayWeightWrap").classList.add("hidden");
+    });
+    $("weighedYes").addEventListener("click", function () {
+      state.weighedToday = true;
+      $("weighedYes").classList.add("active");
+      $("weighedNo").classList.remove("active");
+      $("todayWeightWrap").classList.remove("hidden");
+      $("todayWeightInput").focus();
+    });
     $("previousMonth").addEventListener("click", function () {
       state.calendarDate = new Date(state.calendarDate.getFullYear(), state.calendarDate.getMonth() - 1, 1);
       renderCalendar();
@@ -893,8 +963,14 @@
     });
     $("saveRoutine").addEventListener("click", function () {
       if (!state.selected.length) return showToast("Choose exercises first.");
-      $("routineName").value = $("sessionName").value === "Workout Today" ? "" : $("sessionName").value;
+      populateCustomRoutineSelect();
       $("routineDialog").showModal();
+    });
+    $("existingRoutineSelect").addEventListener("change", function () {
+      const routine = storage.getCustomRoutines().find(function (item) {
+        return item.id === $("existingRoutineSelect").value;
+      });
+      $("routineName").value = routine ? routine.name : "";
     });
     $("routineForm").addEventListener("submit", saveCustomRoutine);
     $("exportBackup").addEventListener("click", downloadBackup);
