@@ -25,6 +25,8 @@
     lastBpmAtRestStart: null,
     profileHeightUnit: "imperial",
     profileWeightUnit: "lbs",
+    profileWeightKg: null,
+    confirmResolver: null,
     undoAction: null,
     summaryItems: [],
     editor: null,
@@ -99,6 +101,25 @@
     }
   }
 
+  function confirmAction(message, title, confirmLabel, dangerous) {
+    if (state.confirmResolver) state.confirmResolver(false);
+    $("confirmTitle").textContent = title || "Confirm action";
+    $("confirmMessage").textContent = message;
+    $("confirmAccept").textContent = confirmLabel || "Confirm";
+    $("confirmAccept").className = dangerous === false ? "primary-button" : "danger-button";
+    return new Promise(function (resolve) {
+      state.confirmResolver = resolve;
+      $("confirmDialog").showModal();
+    });
+  }
+
+  function resolveConfirmation(value) {
+    const resolve = state.confirmResolver;
+    state.confirmResolver = null;
+    if ($("confirmDialog").open) $("confirmDialog").close();
+    if (resolve) resolve(value);
+  }
+
   function setView(name) {
     state.view = name;
     document.querySelectorAll(".view").forEach(function (view) {
@@ -119,6 +140,10 @@
     const weightUnit = profile ? profile.weightUnit : "lbs";
     state.profileHeightUnit = heightUnit;
     state.profileWeightUnit = weightUnit;
+    const storedWeight = profile && profile.weight != null ? Number(profile.weight) : NaN;
+    state.profileWeightKg = Number.isFinite(storedWeight) && storedWeight > 0
+      ? (weightUnit === "lbs" ? storedWeight / 2.2046226218 : storedWeight)
+      : null;
     document.querySelector('input[name="heightUnit"][value="' + heightUnit + '"]').checked = true;
     document.querySelector('input[name="weightUnit"][value="' + weightUnit + '"]').checked = true;
     $("heightFeet").value = profile ? profile.heightFeet : "";
@@ -162,12 +187,19 @@
 
   function convertWeightUnit(nextUnit) {
     if (nextUnit === state.profileWeightUnit) return;
-    const weight = Number($("profileWeight").value);
-    if (Number.isFinite(weight) && weight > 0) {
-      const converted = nextUnit === "kg" ? weight / 2.2046226218 : weight * 2.2046226218;
-      $("profileWeight").value = Math.round(converted * 10) / 10;
+    if (Number.isFinite(state.profileWeightKg) && state.profileWeightKg > 0) {
+      const converted = nextUnit === "kg" ? state.profileWeightKg : state.profileWeightKg * 2.2046226218;
+      const precision = nextUnit === "kg" ? 1 : 1;
+      $("profileWeight").value = converted.toFixed(precision);
     }
     state.profileWeightUnit = nextUnit;
+  }
+
+  function syncProfileWeightCanonical() {
+    const weight = Number($("profileWeight").value);
+    state.profileWeightKg = Number.isFinite(weight) && weight > 0
+      ? (state.profileWeightUnit === "lbs" ? weight / 2.2046226218 : weight)
+      : null;
   }
 
   function saveProfile(event) {
@@ -455,6 +487,7 @@
     $("connectHr").disabled = !navigator.bluetooth;
     $("connectHr").classList.toggle("hidden", !navigator.bluetooth);
     $("manualPeakWrap").classList.toggle("hidden", Boolean(state.heartCharacteristic));
+    $("bluetoothHint").classList.toggle("hidden", Boolean(navigator.bluetooth));
     renderRunner();
     clearInterval(state.timerId);
     state.timerId = setInterval(tick, 250);
@@ -621,6 +654,9 @@
     const set = currentSet();
     if (!set || !validateSetValues(set)) return;
     set.startedAt = Date.now();
+    if (state.session.baseCompletedAt && !state.session.reopenedAt) {
+      state.session.reopenedAt = Date.now();
+    }
     set.endedAt = null;
     state.session.phase = "active-set";
     state.session.restEndsAt = null;
@@ -671,7 +707,14 @@
     } else {
       state.session.phase = "complete";
     }
-    if (state.session.phase === "complete") state.session.completedAt = Date.now();
+    if (state.session.phase === "complete") {
+      state.session.completedAt = state.session.reopenedAt
+        ? Number(state.session.baseCompletedAt || state.session.completedAt || Date.now()) +
+          (Date.now() - Number(state.session.reopenedAt))
+        : Date.now();
+      delete state.session.reopenedAt;
+      delete state.session.baseCompletedAt;
+    }
     if (!skipped) chime();
     persistSession();
     renderRunner();
@@ -731,9 +774,10 @@
 
   function carrySetValues(source, target) {
     if (!source || !target) return;
-    ["weight", "reps", "allowZero"].forEach(function (key) {
+    ["weight", "reps"].forEach(function (key) {
       if (source[key] != null) target[key] = source[key];
     });
+    target.allowZero = false;
   }
 
   function updateZeroConfirmation(set) {
@@ -822,6 +866,13 @@
 
   function sessionElapsedEnd(session, now) {
     if (session.endedAt) return Number(session.endedAt);
+    if (session.completedAt && session.reopenedAt) {
+      const currentEnd = session.phase === "paused" && session.pausedAt
+        ? Number(session.pausedAt)
+        : Number(now);
+      return Number(session.baseCompletedAt || session.completedAt) +
+        Math.max(0, currentEnd - Number(session.reopenedAt));
+    }
     if (session.completedAt) return Number(session.completedAt);
     if (session.phase === "paused" && session.pausedAt) return Number(session.pausedAt);
     if (session.phase === "complete") {
@@ -850,7 +901,7 @@
         currentSet() && !currentSet().restEndedAt) {
       currentSet().restEndedAt = Number(state.session.pausedAt || Date.now());
     }
-    state.session.endedAt = Number(state.session.completedAt || Date.now());
+    state.session.endedAt = sessionElapsedEnd(state.session, Date.now());
     state.session.phase = "saved";
     const heartRate = state.session.heartRate;
     const samples = heartRate.samples.map(function (sample) { return sample.bpm; });
@@ -893,8 +944,9 @@
     });
   }
 
-  function discardWorkout() {
-    if (!state.session || !window.confirm("Discard this entire workout? You can undo for 10 seconds.")) return;
+  async function discardWorkout() {
+    if (!state.session ||
+        !await confirmAction("Discard this entire workout? You can undo for 10 seconds.", "Discard workout", "Discard Workout")) return;
     const discarded = JSON.parse(JSON.stringify(state.session));
     storage.discardActiveSession();
     state.session = null;
@@ -929,13 +981,14 @@
       rpe: null,
       rir: null,
       notes: "",
-      allowZero: Boolean(previous && previous.allowZero),
+      allowZero: false,
       pr: false
     };
     exercise.sets.push(added);
     if (state.session.phase === "complete") {
       state.session.phase = "ready";
-      delete state.session.completedAt;
+      state.session.baseCompletedAt = Number(state.session.completedAt);
+      delete state.session.reopenedAt;
       state.session.currentSetIndex = exercise.sets.length - 1;
     }
     persistSession();
@@ -1012,6 +1065,7 @@
       await characteristic.startNotifications();
       $("connectHr").textContent = "Connected · " + (device.name || "HR Strap");
       $("manualPeakWrap").classList.add("hidden");
+      $("bluetoothHint").classList.add("hidden");
       showToast("Heart-rate sensor connected.");
     } catch (error) {
       console.warn("Bluetooth connection failed", error);
@@ -1035,6 +1089,7 @@
     state.heartCharacteristic = null;
     $("connectHr").textContent = "Reconnect HR (BLE)";
     $("manualPeakWrap").classList.remove("hidden");
+    $("bluetoothHint").classList.toggle("hidden", Boolean(navigator.bluetooth));
     showToast("Heart-rate sensor disconnected. You can reconnect.");
   }
 
@@ -1206,7 +1261,7 @@
       rpe: null,
       rir: null,
       notes: "",
-      allowZero: Boolean(previous && previous.allowZero),
+      allowZero: false,
       pr: false
     };
     exercise.sets.push(added);
@@ -1257,8 +1312,9 @@
     });
   }
 
-  function deleteEditedSet() {
-    if (!state.editor || !window.confirm("Delete this set? You can undo for 10 seconds.")) return;
+  async function deleteEditedSet() {
+    if (!state.editor ||
+        !await confirmAction("Delete this set? You can undo for 10 seconds.", "Delete set", "Delete Set")) return;
     const editor = state.editor;
     const exercise = editor.session.exercises[editor.exerciseIndex];
     if (exercise.sets.length <= 1) {
@@ -1361,7 +1417,7 @@
     showFeedback("Backup exported successfully.");
   }
 
-  function importBackup(text) {
+  async function importBackup(text) {
     if (!text.trim()) return showFeedback("Choose a JSON file or paste backup JSON.", "error");
     let validated;
     try {
@@ -1375,7 +1431,8 @@
     const message = mode === "merge"
       ? "Merge " + ((preview.sessions && preview.sessions.length) || 0) + " workouts into your local data?"
       : "Replace all local profile, workout, weigh-in, and routine data with this backup?";
-    if (!window.confirm(message)) return;
+    if (!await confirmAction(message, mode === "merge" ? "Merge backup" : "Replace local data",
+      mode === "merge" ? "Merge Backup" : "Replace Data")) return;
     safely(function () {
       const imported = storage.importBackup(text, mode);
       $("importText").value = "";
@@ -1417,10 +1474,11 @@
     }).join("") : '<p class="muted">Complete a working set to start tracking PRs.</p>';
   }
 
-  function deleteCurrentSummary() {
+  async function deleteCurrentSummary() {
     if (state.summaryItems.length !== 1) return;
     const session = state.summaryItems[0];
-    if (!window.confirm("Delete this logged workout? You can undo for 10 seconds.")) return;
+    if (!await confirmAction("Delete this logged workout? You can undo for 10 seconds.",
+      "Delete workout", "Delete Workout")) return;
     const removed = storage.deleteSession(session.id);
     $("summaryDialog").close();
     renderCalendar();
@@ -1485,8 +1543,9 @@
       renderCalendar();
     });
     $("setAction").addEventListener("click", setAction);
-    $("saveWorkout").addEventListener("click", function () {
-      if (window.confirm("End and save this workout, then return to the calendar?")) saveWorkout();
+    $("saveWorkout").addEventListener("click", async function () {
+      if (await confirmAction("End and save this workout, then return to the calendar?",
+        "End & Save workout", "Save Workout", false)) saveWorkout();
     });
     $("pauseWorkout").addEventListener("click", pauseWorkout);
     $("addSet").addEventListener("click", addSet);
@@ -1532,6 +1591,14 @@
     });
     document.querySelectorAll('input[name="weightUnit"]').forEach(function (radio) {
       radio.addEventListener("change", function () { convertWeightUnit(this.value); });
+    });
+    $("profileWeight").addEventListener("input", syncProfileWeightCanonical);
+    $("confirmCancel").addEventListener("click", function () { resolveConfirmation(false); });
+    $("confirmClose").addEventListener("click", function () { resolveConfirmation(false); });
+    $("confirmAccept").addEventListener("click", function () { resolveConfirmation(true); });
+    $("confirmDialog").addEventListener("cancel", function (event) {
+      event.preventDefault();
+      resolveConfirmation(false);
     });
     document.querySelectorAll("[data-close]").forEach(function (button) {
       button.addEventListener("click", function () { $(button.dataset.close).close(); });
@@ -1587,11 +1654,12 @@
     });
   }
 
-  function checkRecovery() {
+  async function checkRecovery() {
     const active = storage.getActiveSession();
     if (!active) return;
     const started = new Date(active.startedAt).toLocaleString();
-    if (window.confirm("Resume the unfinished workout started " + started + "?")) {
+    if (await confirmAction("Resume the unfinished workout started " + started + "?",
+      "Unfinished workout", "Resume Workout", false)) {
       state.session = active;
       if (!state.session.heartRate) state.session.heartRate = { samples: [], average: null, peak: null, recoveries: [] };
       if (state.session.phase === "complete" && !state.session.completedAt) {
@@ -1603,7 +1671,8 @@
         finishRest(false);
       }
       beginRunner();
-    } else if (window.confirm("Discard the unfinished workout?")) {
+    } else if (await confirmAction("Discard the unfinished workout?",
+      "Discard unfinished workout", "Discard Workout")) {
       storage.discardActiveSession();
       showToast("Unfinished workout discarded.");
     } else {
@@ -1621,6 +1690,7 @@
     renderCalendar();
     if (!navigator.bluetooth) {
       $("connectHr").classList.add("hidden");
+      $("bluetoothHint").classList.remove("hidden");
       $("manualPeakWrap").classList.remove("hidden");
     }
     checkRecovery();

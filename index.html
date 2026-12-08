@@ -177,6 +177,7 @@
             <div><span class="eyebrow">Peak</span><strong id="peakBpm">--</strong></div>
           </div>
           <button class="secondary-button" id="connectHr" type="button">Connect HR (BLE)</button>
+          <p class="beacio-hint hidden" id="bluetoothHint">Bluetooth isn't exposed here. On iPhone, open this site in Safari with the <strong>Beacio</strong> extension enabled, or enter a manual peak above.</p>
           <label class="manual-peak" id="manualPeakWrap">Manual peak BPM <input id="manualPeak" type="number" inputmode="numeric" min="30" max="240" placeholder="Optional"></label>
         </section>
         <div class="runner-save-bar">
@@ -357,6 +358,18 @@
       <label>Routine name <input id="routineName" type="text" maxlength="60" required></label>
       <button class="primary-button" type="submit" value="default">Save Routine</button>
     </form>
+  </dialog>
+
+  <dialog id="confirmDialog" class="bottom-sheet" aria-labelledby="confirmTitle">
+    <div class="dialog-heading">
+      <div><p class="eyebrow">Please confirm</p><h2 id="confirmTitle">Confirm action</h2></div>
+      <button class="close-button" id="confirmClose" type="button" aria-label="Cancel">×</button>
+    </div>
+    <p class="muted" id="confirmMessage"></p>
+    <div class="dialog-actions">
+      <button class="secondary-button" id="confirmCancel" type="button">Cancel</button>
+      <button class="danger-button" id="confirmAccept" type="button">Confirm</button>
+    </div>
   </dialog>
 
   <script src="./exercises.js"></script>
