@@ -41,7 +41,7 @@
     return profile;
   }
 
-  function saveProfile(profile) {
+  function normalizeProfile(profile) {
     const legacyBirthDate = Number.isFinite(Number(profile.age)) && profile.age
       ? (new Date().getFullYear() - Number(profile.age)) + "-01-01"
       : "";
@@ -59,8 +59,13 @@
         calculateAge(normalized.birthDate) < 10 || calculateAge(normalized.birthDate) > 100 ||
         !Number.isFinite(normalized.weight) || normalized.weight <= 0 ||
         !Number.isFinite(normalized.bodyFat) || normalized.bodyFat < 1 || normalized.bodyFat > 70) {
-      throw new Error("Enter a valid age, body weight, and body fat percentage.");
+      throw new Error("Enter a valid birthday, body weight, and body fat percentage.");
     }
+    return normalized;
+  }
+
+  function saveProfile(profile) {
+    const normalized = normalizeProfile(profile);
     write(KEYS.profile, normalized);
     return normalized;
   }
@@ -139,6 +144,13 @@
   }
 
   function saveCustomRoutine(routine) {
+    const validIds = window.EXERCISE_BY_ID || {};
+    if (!routine || !routine.name || !Array.isArray(routine.items) ||
+        routine.items.some(function (item) {
+          return !item || !validIds[item.id] || !Number.isFinite(Number(item.sets)) || Number(item.sets) < 1;
+        })) {
+      throw new Error("The custom routine contains an invalid exercise.");
+    }
     const routines = getCustomRoutines();
     const existing = routines.findIndex(function (entry) { return entry.id === routine.id; });
     if (existing >= 0) routines[existing] = routine;
@@ -238,7 +250,7 @@
   function exportBackup() {
     return JSON.stringify({
       app: "IronLog",
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       profile: getProfile(),
       sessions: getSessions(),
@@ -255,20 +267,50 @@
     } catch (error) {
       throw new Error("The selected backup is not valid JSON.");
     }
-    if (!data || data.app !== "IronLog" || !Array.isArray(data.sessions) ||
+    if (!data || data.app !== "IronLog" || (data.version !== 1 && data.version !== 2) ||
+        !Array.isArray(data.sessions) ||
         !Array.isArray(data.customRoutines)) {
       throw new Error("This does not look like an IronLog backup.");
     }
     if (data.weighIns && !Array.isArray(data.weighIns)) {
       throw new Error("The backup weigh-in log is invalid.");
     }
-    if (data.profile) saveProfile(data.profile);
-    write(KEYS.sessions, data.sessions);
-    write(KEYS.routines, data.customRoutines || []);
-    write(KEYS.weighIns, data.weighIns || []);
-    if (data.activeSession) saveActiveSession(data.activeSession);
-    else discardActiveSession();
-    return data;
+    const profile = data.profile ? normalizeProfile(data.profile) : null;
+    const validIds = window.EXERCISE_BY_ID || {};
+    const routinesValid = data.customRoutines.every(function (routine) {
+      return routine && typeof routine.id === "string" && typeof routine.name === "string" &&
+        Array.isArray(routine.items) && routine.items.every(function (item) {
+          const id = item && (item.id === "core" ? "cable-crunch" :
+            item.id === "neck" ? "neck-up-down" : item.id);
+          return id && validIds[id] && Number.isFinite(Number(item.sets)) && Number(item.sets) >= 1;
+        });
+    });
+    if (!routinesValid) throw new Error("The backup contains an invalid custom routine.");
+
+    const previous = {
+      profile: localStorage.getItem(KEYS.profile),
+      sessions: localStorage.getItem(KEYS.sessions),
+      routines: localStorage.getItem(KEYS.routines),
+      weighIns: localStorage.getItem(KEYS.weighIns),
+      active: localStorage.getItem(KEYS.active)
+    };
+    try {
+      if (profile) write(KEYS.profile, profile);
+      else remove(KEYS.profile);
+      write(KEYS.sessions, data.sessions);
+      write(KEYS.routines, data.customRoutines);
+      write(KEYS.weighIns, data.weighIns || []);
+      if (data.activeSession) write(KEYS.active, data.activeSession);
+      else remove(KEYS.active);
+    } catch (error) {
+      Object.keys(previous).forEach(function (key) {
+        const value = previous[key];
+        if (value === null) remove(KEYS[key]);
+        else localStorage.setItem(KEYS[key], value);
+      });
+      throw error;
+    }
+    return Object.assign({}, data, { version: 2, profile: profile });
   }
 
   window.IronStorage = {

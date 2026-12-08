@@ -218,8 +218,8 @@
       button.addEventListener("click", function () {
         if (state.filters.has(group)) state.filters.delete(group);
         else state.filters.add(group);
+        button.classList.toggle("active", state.filters.has(group));
         renderBuilderExercises();
-        renderBuilder();
       });
       filterContainer.appendChild(button);
     });
@@ -278,7 +278,10 @@
   function loadRoutine(routine) {
     state.selected = routine.items.map(function (item) {
       const migratedId = item.id === "core" ? "cable-crunch" : (item.id === "neck" ? "neck-up-down" : item.id);
-      return { id: migratedId, variant: item.variant || "Free Weight", sets: Number(item.sets || 3) };
+      const definition = exerciseById[migratedId];
+      if (!definition) throw new Error("Routine contains an unavailable exercise: " + item.id);
+      const variant = definition.variants[item.variant] ? item.variant : "Free Weight";
+      return { id: migratedId, variant: variant, sets: Number(item.sets || state.defaultSets) };
     });
     state.selectedRoutineId = routine.id;
     state.selectedRoutineName = routine.name;
@@ -783,11 +786,13 @@
       return entry.heartRate && entry.heartRate.recoveries ? entry.heartRate.recoveries.filter(function (item) { return item.drop !== null; }) : [];
     });
     const recovery = recoveries.length ? Math.round(recoveries.reduce(function (a, b) { return a + b.drop; }, 0) / recoveries.length) : null;
+    const weighIn = storage.getWeighIn(dateKey(new Date(items[items.length - 1].startedAt)));
     const metrics = [
       ["Duration", formatClock(totalDuration)],
       ["Peak / Avg BPM", (peak || "—") + " / " + (average || "—")],
       ["1-min HR recovery", recovery === null ? "—" : (recovery > 0 ? "−" : "+") + Math.abs(recovery) + " BPM"],
-      ["Estimated burn", "~" + totalCalories + " kcal"]
+      ["Estimated burn", "~" + totalCalories + " kcal"],
+      ["Weigh-in", weighIn ? Number(weighIn.weight).toLocaleString() + " " + weighIn.unit : "Not logged"]
     ];
     $("summaryMetrics").innerHTML = metrics.map(function (metric) {
       return '<div class="summary-metric"><span>' + escapeHtml(metric[0]) + '</span><strong>' +
@@ -1035,7 +1040,14 @@
     }
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {
-        navigator.serviceWorker.register("./sw.js").catch(function (error) {
+        let hadController = Boolean(navigator.serviceWorker.controller);
+        navigator.serviceWorker.addEventListener("controllerchange", function () {
+          if (hadController) showToast("App updated — reload for the latest version.");
+          else hadController = true;
+        });
+        navigator.serviceWorker.register("./sw.js").then(function (registration) {
+          if (registration.waiting) showToast("App update ready — reload when convenient.");
+        }).catch(function (error) {
           console.warn("Service worker registration failed:", error);
         });
       });

@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "ironlog-shell-v2";
+const CACHE_NAME = "ironlog-shell-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
