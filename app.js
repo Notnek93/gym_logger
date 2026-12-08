@@ -760,14 +760,21 @@
     $("setReps").setAttribute("aria-invalid", repsValid ? "false" : "true");
     $("setRpe").setAttribute("aria-invalid", rpeValid ? "false" : "true");
     $("setRir").setAttribute("aria-invalid", rirValid ? "false" : "true");
-    if (weightValid) set.weight = weight;
-    if (repsValid) set.reps = Math.round(reps);
-    if (rpeValid) set.rpe = rpe;
-    if (rirValid) set.rir = rir;
-    set.notes = $("setNotes").value.trim().slice(0, 500);
-    set.allowZero = $("allowZeroSet").checked;
+    if (!state.inputInvalid) {
+      set.weight = weight;
+      set.reps = Math.round(reps);
+      set.rpe = rpe;
+      set.rir = rir;
+      set.allowZero = $("allowZeroSet").checked;
+    }
+    set.notes = $("setNotes").value.slice(0, 500);
     updateZeroConfirmation(set);
-    validateSetValues(set, false);
+    if (state.inputInvalid) {
+      $("setValidation").textContent = state.inputInvalid;
+      $("setValidation").classList.remove("hidden");
+    } else {
+      validateSetValues(set, false);
+    }
     renderPrevious(currentExercise(), set);
     persistSession();
   }
@@ -1332,12 +1339,16 @@
       if (editor.setIndex < state.session.currentSetIndex) state.session.currentSetIndex -= 1;
       state.session.currentSetIndex = Math.max(0, Math.min(state.session.currentSetIndex, exercise.sets.length - 1));
       if (deletedWasCurrent && (state.session.phase === "rest" || state.session.phase === "active-set" || state.session.phase === "paused")) {
-        state.session.phase = "ready";
+          state.session.phase = "ready";
         state.session.restEndsAt = null;
         delete state.session.resumePhase;
         delete state.session.pausedAt;
       }
     }
+      if (editor.session && editor.session.phase === "paused" &&
+          !["ready", "active-set", "rest"].includes(editor.session.resumePhase)) {
+        editor.session.resumePhase = "ready";
+      }
     persistEditedSession(editor.session, editor.saved);
     $("setEditorDialog").close();
     if ($("summaryDialog").open) openSummary(state.summaryItems, new Date(editor.session.startedAt));
@@ -1622,10 +1633,19 @@
       state.undoAction = null;
       $("undoToast").classList.add("hidden");
     });
+    function saveSummaryNotes(event) {
+      const field = event.target;
+      if (state.summaryItems.length !== 1) return;
+      const session = state.summaryItems[0];
+      session.notes = field.value.trim().slice(0, 2000);
+      if (field.value !== field.value.trim()) field.value = session.notes;
+      persistEditedSession(session, session !== state.session);
+    }
+    $("summaryWorkoutNotes").addEventListener("change", saveSummaryNotes);
     $("summaryWorkoutNotes").addEventListener("input", function () {
       if (state.summaryItems.length !== 1) return;
       const session = state.summaryItems[0];
-      session.notes = this.value.trim().slice(0, 2000);
+      session.notes = this.value.slice(0, 2000);
       persistEditedSession(session, session !== state.session);
     });
     $("editCurrentSummary").addEventListener("click", openWorkoutEditor);
