@@ -125,6 +125,9 @@
   }
 
   function saveSession(session, clearActive) {
+    if (Array.isArray(session.exercises)) {
+      session.exercises = session.exercises.map(hydrateExerciseMetadata);
+    }
     const sessions = getSessions();
     const index = sessions.findIndex(function (entry) { return entry.id === session.id; });
     if (index >= 0) sessions[index] = session;
@@ -147,6 +150,9 @@
   }
 
   function saveActiveSession(session) {
+    if (Array.isArray(session.exercises)) {
+      session.exercises = session.exercises.map(hydrateExerciseMetadata);
+    }
     session.updatedAt = Date.now();
     write(KEYS.active, session);
   }
@@ -178,6 +184,14 @@
     return routines;
   }
 
+  function hydrateExerciseMetadata(sessionExercise) {
+    const definition = window.EXERCISE_BY_ID && window.EXERCISE_BY_ID[sessionExercise.id];
+    return Object.assign({
+      image: definition && definition.image || null,
+      guide: definition && definition.guide || ""
+    }, sessionExercise);
+  }
+
   function deleteCustomRoutine(id) {
     const routines = getCustomRoutines();
     const removed = routines.find(function (routine) { return routine.id === id; });
@@ -201,9 +215,11 @@
     const sessions = getSessions().slice().reverse();
     for (let sessionIndex = 0; sessionIndex < sessions.length; sessionIndex += 1) {
       const session = sessions[sessionIndex];
+      if (session.type === "run" || !Array.isArray(session.exercises)) continue;
       for (let exerciseIndex = session.exercises.length - 1; exerciseIndex >= 0; exerciseIndex -= 1) {
         const exercise = session.exercises[exerciseIndex];
-        if (exercise.id !== exerciseId || exercise.variant !== variant) continue;
+        const mappedId = window.LEGACY_EXERCISE_IDS && window.LEGACY_EXERCISE_IDS[exercise.id] || exercise.id;
+        if (mappedId !== exerciseId || exercise.variant !== variant) continue;
         const working = exercise.sets.filter(function (set) {
           return set.kind !== "Warm-up" && Number(set.weight) > 0;
         });
@@ -231,8 +247,10 @@
   function getPersonalBest(exerciseId, variant) {
     let best = null;
     getSessions().forEach(function (session) {
+      if (session.type === "run" || !Array.isArray(session.exercises)) return;
       session.exercises.forEach(function (exercise) {
-        if (exercise.id !== exerciseId || exercise.variant !== variant) return;
+        const mappedId = window.LEGACY_EXERCISE_IDS && window.LEGACY_EXERCISE_IDS[exercise.id] || exercise.id;
+        if (mappedId !== exerciseId || exercise.variant !== variant) return;
         exercise.sets.forEach(function (set) {
           if (set.kind === "Warm-up" || !set.endedAt) return;
           if (!best || Number(set.weight) > Number(best.weight) ||
@@ -248,6 +266,7 @@
   function getProgress() {
     return Object.keys(window.EXERCISE_BY_ID || {}).reduce(function (result, id) {
       const definition = window.EXERCISE_BY_ID[id];
+      if (definition.hidden) return result;
       Object.keys(definition.variants).forEach(function (variant) {
         const best = getPersonalBest(id, variant);
         if (best) result.push({
@@ -271,6 +290,7 @@
   }
 
   function estimateCalories(session, profile, now) {
+    if (session.type === "run") return Number(session.estimatedCalories || 0);
     const activeProfile = profile || { weight: 70, weightUnit: "kg", bodyFat: 20 };
     const leanKg = weightInKg(activeProfile) * (1 - Number(activeProfile.bodyFat || 20) / 100);
     let workingMinutes = 0;
@@ -418,12 +438,13 @@
 
   function isValidSession(session) {
     return session && typeof session.id === "string" && Number.isFinite(Number(session.startedAt)) &&
-      Array.isArray(session.exercises) && session.exercises.every(function (exercise) {
+      ((session.type === "run" && Array.isArray(session.steps)) ||
+      (Array.isArray(session.exercises) && session.exercises.every(function (exercise) {
         return exercise && typeof exercise.id === "string" && typeof exercise.variant === "string" &&
           Array.isArray(exercise.sets) && exercise.sets.every(function (set) {
             return set && Number.isFinite(Number(set.weight)) && Number.isFinite(Number(set.reps));
           });
-      });
+      })));
   }
 
   window.IronStorage = {
@@ -448,6 +469,7 @@
     getProgress: getProgress,
     isPersonalRecord: isPersonalRecord,
     estimateCalories: estimateCalories,
+    hydrateExerciseMetadata: hydrateExerciseMetadata,
     exportBackup: exportBackup,
     validateBackup: validateBackup,
     importBackup: importBackup

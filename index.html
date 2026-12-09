@@ -68,7 +68,7 @@
           <div class="pill-list" id="routinePills"></div>
           <div class="builder-options">
             <label>Default sets for today
-              <input id="defaultSets" type="number" min="1" max="10" step="1" value="3">
+              <input id="defaultSets" type="number" min="1" max="10" step="1" value="2">
             </label>
             <label>Default reps for today
               <input id="defaultReps" type="number" min="1" max="100" step="1" value="8">
@@ -92,6 +92,13 @@
                 <input id="todayWeightInput" type="number" inputmode="decimal" min="1" max="700" step="0.1">
               </label>
             </fieldset>
+            <fieldset class="iso-choice">
+              <legend>Iso-lateral</legend>
+              <div class="segmented" role="group" aria-label="Iso-lateral mode">
+                <button type="button" class="segment active" id="isoOff">Off</button>
+                <button type="button" class="segment" id="isoOn">On</button>
+              </div>
+            </fieldset>
           </div>
         </section>
         <section class="panel">
@@ -107,9 +114,57 @@
           <div class="exercise-grid" id="exercisePicker"></div>
           <p class="empty-state hidden" id="exerciseEmpty">No exercises match. Try another search or clear a muscle filter.</p>
         </section>
+        <section class="panel" id="sideAddOnsPanel">
+          <div class="section-title">
+            <div>
+              <p class="eyebrow">Optional</p>
+              <h2>Side Add-Ons</h2>
+            </div>
+            <span class="muted">Never a main routine</span>
+          </div>
+          <div class="addon-groups" id="sideAddOns"></div>
+        </section>
         <div class="builder-footer">
           <button class="secondary-button" id="saveRoutine" type="button">Save Custom Routine</button>
           <button class="primary-button" id="startWorkout" type="button">Start Workout</button>
+        </div>
+      </section>
+
+      <section class="view runner-view" id="runView" aria-labelledby="runHeading">
+        <div class="runner-topline">
+          <button class="small-button" id="runCalendar" type="button">‹ Calendar</button>
+          <span class="session-timer" id="runElapsed">00:00</span>
+          <button class="small-button" id="cadenceMute" type="button" aria-pressed="false">Mute Cadence</button>
+        </div>
+        <section class="runner-card">
+          <p class="eyebrow" id="runStepCount">Step 1 of 1</p>
+          <h1 id="runHeading">Run</h1>
+          <p class="muted" id="runTarget"></p>
+          <div class="run-phase-pill" id="runPhase">Run / Interval</div>
+          <div class="timer-readout" id="runPhaseTimer">00:00</div>
+          <div class="cadence-control">
+            <label>Cadence BPM <input id="cadenceBpm" type="range" min="170" max="178" value="174"></label>
+            <strong id="cadenceReadout">174 BPM</strong>
+          </div>
+          <p class="recovery-copy" id="cadenceStatus">Run phases use cadence; Walk/Easy shifts to 110 BPM.</p>
+          <button class="set-action" id="runAction" type="button">START PHASE</button>
+          <div class="rest-controls run-controls">
+            <button type="button" id="runPrevious">Previous</button>
+            <button type="button" id="runSkip">Next / Skip</button>
+            <button type="button" id="runStop">Pause / Resume</button>
+          </div>
+        </section>
+        <section class="health-card">
+          <div class="health-summary">
+            <div><span class="eyebrow">Live heart rate</span><strong id="runLiveBpm">-- <small>BPM</small></strong></div>
+            <div><span class="eyebrow">Zone</span><strong id="runHrZone">—</strong></div>
+            <div><span class="eyebrow">Peak</span><strong id="runPeakBpm">--</strong></div>
+          </div>
+          <button class="secondary-button" id="runConnectHr" type="button">Connect HR (BLE)</button>
+        </section>
+        <div class="runner-save-bar">
+          <button class="secondary-button" id="runDiscard" type="button">Discard</button>
+          <button class="primary-button" id="saveRun" type="button">End &amp; Save Run</button>
         </div>
       </section>
 
@@ -131,6 +186,7 @@
               <p class="eyebrow" id="runnerProgress">Exercise 1 of 1</p>
               <h1 id="runnerExercise">Exercise</h1>
               <p class="muted" id="runnerVariantName">Variant</p>
+              <p class="exercise-guide" id="runnerGuide"></p>
             </div>
             <span class="modality-pill" id="runnerModality">Free Weight</span>
           </div>
@@ -191,8 +247,8 @@
             <div><span class="eyebrow">Peak</span><strong id="peakBpm">--</strong></div>
           </div>
           <button class="secondary-button" id="connectHr" type="button">Connect HR (BLE)</button>
-          <p class="beacio-hint hidden" id="bluetoothHint">Bluetooth isn't exposed here. On iPhone, open this site in Safari with the <strong>Beacio</strong> extension enabled, or enter a manual peak above.</p>
-          <label class="manual-peak" id="manualPeakWrap">Manual peak BPM <input id="manualPeak" type="number" inputmode="numeric" min="30" max="240" placeholder="Optional"></label>
+          <p class="beacio-hint hidden" id="bluetoothHint">Bluetooth isn't exposed here. On iPhone, open this site in Safari with the <strong>Beacio</strong> extension enabled, or enter a Manual Peak BPM below.</p>
+          <label class="manual-peak" id="manualPeakWrap">Manual Peak BPM <input id="manualPeak" type="number" inputmode="numeric" min="30" max="240" placeholder="Optional"></label>
           <p class="form-hint">Calories use lean body mass, exercise-specific MET estimates, and timed working/rest intervals. Heart rate is shown for context and does not change this estimate.</p>
         </section>
         <div class="runner-save-bar">
@@ -245,6 +301,33 @@
       </fieldset>
       <p class="form-hint">Used locally for lean mass calorie estimates and age-based heart-rate zones. Nothing leaves this device.</p>
       <button class="primary-button" id="saveProfile" type="submit" value="default">Save Profile</button>
+    </form>
+  </dialog>
+
+  <dialog id="runDialog" class="bottom-sheet">
+    <form method="dialog" id="runForm">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">8-week running plan</p><h2>Choose Run</h2></div>
+        <button class="close-button" type="button" data-close="runDialog" formnovalidate aria-label="Close run setup">×</button>
+      </div>
+      <div class="form-grid">
+        <label>Week
+          <select id="runWeek">
+            <option value="1">Week 1</option><option value="2">Week 2</option>
+            <option value="3">Week 3</option><option value="4">Week 4</option>
+            <option value="5">Week 5</option><option value="6">Week 6</option>
+            <option value="7">Week 7</option><option value="8">Week 8</option>
+          </select>
+        </label>
+        <label>Day
+          <select id="runDay">
+            <option value="1">Day 1 · Speed</option>
+            <option value="2">Day 2 · Long Run</option>
+          </select>
+        </label>
+      </div>
+      <div class="run-plan-card" id="runPlanPreview"></div>
+      <button class="primary-button full-width" type="submit" value="default">Start Guided Run</button>
     </form>
   </dialog>
 

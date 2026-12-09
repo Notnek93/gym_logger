@@ -6,6 +6,19 @@
   const catalog = window.EXERCISE_CATALOG;
   const exerciseById = window.EXERCISE_BY_ID;
 
+  const RUN_PROGRAM = [
+    [
+      { day1: ["4x400m", "~1:37–1:40 / 400m", 90], day2: "3 miles easy/conversational · 10:00–10:30/mile" },
+      { day1: ["6x400m", "~1:37–1:40 / 400m", 90], day2: "3 miles easy/conversational · 10:00–10:30/mile" },
+      { day1: ["4x800m", "3:15–3:20 / 800m", 120], day2: "3.5 miles easy/steady · 10:00–10:30/mile" },
+      { day1: ["3x1000m", "3:30 / 1000m", 180], day2: "3.5 miles easy/steady · 10:00–10:30/mile" },
+      { day1: ["2x1 mile", "6:45 pace", 180], day2: "4 miles easy · last minute target ~8:30 pace" },
+      { day1: ["3x1 mile", "6:45 pace", 180], day2: "4 miles easy · last minute target ~8:30 pace" },
+      { day1: ["1 mile + 2x400m", "1 mile 6:30 · 400m 1:30–1:35 · 4 min rest", 240], day2: "2.5 miles easy + 4x20-second fast strides" },
+      { day1: ["1 mile + 4x400m", "1 mile 6:30 · 400m 1:30–1:35 · 4 min rest", 240], day2: "2.5 miles easy + 4x20-second fast strides" }
+    ]
+  ][0];
+
   const state = {
     view: "home",
     calendarDate: new Date(),
@@ -13,10 +26,11 @@
     selected: [],
     selectedRoutineId: null,
     selectedRoutineName: "",
-    defaultSets: 3,
+    defaultSets: 2,
     defaultReps: 8,
     defaultRest: 150,
     weighedToday: false,
+    isoLateral: false,
     exerciseSearch: "",
     session: null,
     timerId: null,
@@ -32,7 +46,10 @@
     undoAction: null,
     summaryItems: [],
     editor: null,
-    inputInvalid: false
+    inputInvalid: false,
+    runPulseTimer: null,
+    runMuted: false,
+    cadenceBpm: 174
   };
 
   function escapeHtml(value) {
@@ -67,11 +84,27 @@
   }
 
   function showToast(message) {
+    if (toastMatches(message)) return;
     const toast = $("toast");
     toast.textContent = message;
     toast.classList.add("show");
     clearTimeout(showToast.timeout);
     showToast.timeout = setTimeout(function () { toast.classList.remove("show"); }, 2600);
+  }
+
+  function toastMatches(message) {
+    const toast = $("toast");
+    return Boolean(toast) && toast.classList.contains("show") && toast.textContent === message;
+  }
+
+  function clearFeedback() {
+    clearTimeout(showToast.timeout);
+    $("toast").classList.remove("show");
+    $("toast").textContent = "";
+    $("globalNotice").classList.add("hidden");
+    $("settingsStatus").classList.add("hidden");
+    $("dropIncomplete").classList.add("hidden");
+    if ($("setValidation")) $("setValidation").classList.add("hidden");
   }
 
   function showFeedback(message, type) {
@@ -130,12 +163,16 @@
   }
 
   function setView(name) {
+    clearFeedback();
+    if (name !== "run" && state.session && state.session.type === "run") stopCadence();
     state.view = name;
     document.querySelectorAll(".view").forEach(function (view) {
       view.classList.toggle("active", view.id === name + "View");
     });
     $("homeFooter").classList.toggle("hidden", name !== "home");
-    $("workoutToday").textContent = state.session ? "Resume Workout" : "Workout Today";
+    $("workoutToday").textContent = state.session
+      ? (state.session.type === "run" ? "Resume Run" : "Resume Workout")
+      : "Workout Today";
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -243,6 +280,73 @@
     });
   }
 
+  function runStep(kind, label, target, durationSeconds) {
+    return {
+      kind: kind,
+      label: label,
+      target: target,
+      durationSeconds: durationSeconds == null ? null : Number(durationSeconds),
+      startedAt: null,
+      endedAt: null
+    };
+  }
+
+  function expandRunRepeats(count, distance, target, durationSeconds, restSeconds) {
+    const steps = [];
+    for (let index = 0; index < count; index += 1) {
+      steps.push(runStep(distance.toLowerCase().includes("stride") ? "Run / Interval / Stride" : "Run / Interval",
+        distance + " · " + (index + 1) + " of " + count, target, durationSeconds));
+      if (index < count - 1 && restSeconds > 0) {
+        steps.push(runStep("Rest / Stop", "Recovery " + (index + 1) + " of " + (count - 1),
+          formatClock(restSeconds * 1000) + " planned", restSeconds));
+      }
+    }
+    return steps;
+  }
+
+  function buildRunSteps(week, day) {
+    const program = RUN_PROGRAM[week - 1];
+    if (!program) return [];
+    if (day === 2) {
+      if (week <= 4) {
+        return [runStep("Walk / Easy", "Easy run", program.day2, null)];
+      }
+      if (week <= 6) {
+        return [
+          runStep("Walk / Easy", "Easy run", program.day2, null),
+          runStep("Run / Interval / Stride", "Final-minute pace", "~8:30 pace", 60)
+        ];
+      }
+      return [
+        runStep("Walk / Easy", "2.5-mile easy run", "Conversational pace", null)
+      ].concat(expandRunRepeats(4, "20-second stride", "Fast and relaxed", 20, 40));
+    }
+    const repeatCounts = [4, 6, 4, 3, 2, 3, null, null];
+    const distances = ["400m", "400m", "800m", "1000m", "1 Mile", "1 Mile"];
+    const durations = [99, 99, 198, 210, 405, 405];
+    if (week <= 6) {
+      return expandRunRepeats(repeatCounts[week - 1], distances[week - 1], program.day1[1],
+        durations[week - 1], program.day1[2]);
+    }
+    const strideCount = week === 7 ? 2 : 4;
+    return [
+      runStep("Run / Interval", "1 mile · goal repeat", "6:30 goal pace", 390),
+      runStep("Rest / Stop", "4-minute recovery", "Then 400m repeats", 240)
+    ].concat(expandRunRepeats(strideCount, "400m", "1:30–1:35 / lap", 93, 0));
+  }
+
+  function renderRunPreview() {
+    const week = Number($("runWeek").value || 1);
+    const day = Number($("runDay").value || 1);
+    const steps = buildRunSteps(week, day);
+    $("runPlanPreview").innerHTML = '<h3>Week ' + week + ' · Day ' + day +
+      (day === 1 ? " · Speed" : " · Long Run") + '</h3><ol>' +
+      steps.map(function (step) {
+        return '<li><strong>' + escapeHtml(step.label) + '</strong><span>' +
+          escapeHtml(step.target) + '</span></li>';
+      }).join("") + '</ol>';
+  }
+
   function renderCalendar() {
     const year = state.calendarDate.getFullYear();
     const month = state.calendarDate.getMonth();
@@ -283,7 +387,7 @@
     const monthSessions = sessionsForMonth();
     $("monthWorkouts").textContent = monthSessions.length;
     $("monthSets").textContent = monthSessions.reduce(function (sum, session) {
-      return sum + session.exercises.reduce(function (exerciseSum, exercise) {
+      return sum + (session.exercises || []).reduce(function (exerciseSum, exercise) {
         return exerciseSum + exercise.sets.filter(function (set) { return set.startedAt && set.endedAt; }).length;
       }, 0);
     }, 0);
@@ -296,6 +400,15 @@
     const routines = window.BUILTIN_ROUTINES.concat(storage.getCustomRoutines());
     const container = $("routinePills");
     container.replaceChildren();
+    const runButton = document.createElement("button");
+    runButton.type = "button";
+    runButton.className = "pill run-pill";
+    runButton.textContent = "Run · 8 Week";
+    runButton.addEventListener("click", function () {
+      renderRunPreview();
+      $("runDialog").showModal();
+    });
+    container.appendChild(runButton);
     routines.forEach(function (routine) {
       const button = document.createElement("button");
       button.type = "button";
@@ -326,18 +439,102 @@
         else state.filters.add(group);
         button.classList.toggle("active", state.filters.has(group));
         renderBuilderExercises();
+        renderSideAddOns();
       });
       filterContainer.appendChild(button);
     });
     renderBuilderExercises();
+    renderSideAddOns();
+  }
+
+  function applyIsoLateralMode(enabled) {
+    state.isoLateral = Boolean(enabled);
+    state.selected.forEach(function (item) {
+      const definition = exerciseById[item.id];
+      item.isIsolateral = state.isoLateral && Boolean(definition && definition.unilateral);
+      item.variantLabel = definition && item.isIsolateral
+        ? definition.unilateral[item.variant] || definition.variants[item.variant]
+        : definition && definition.variants[item.variant] || item.variant;
+    });
+    $("isoOff").classList.toggle("active", !state.isoLateral);
+    $("isoOn").classList.toggle("active", state.isoLateral);
+    renderBuilderExercises();
+    renderSideAddOns();
   }
 
   function selectedItem(id) {
     return state.selected.find(function (item) { return item.id === id; });
   }
 
+  function routineItemWithMetadata(item) {
+    const definition = exerciseById[item.id];
+    if (!definition) return item;
+    return Object.assign({
+      image: definition.image || null,
+      guide: definition.guide || "",
+      isIsolateral: Boolean(state.isoLateral && definition.unilateral)
+    }, item);
+  }
+
+  function renderSideAddOns() {
+    const container = $("sideAddOns");
+    container.replaceChildren();
+    window.ADDON_GROUPS.forEach(function (group) {
+      const enabled = group.items.every(function (id) { return Boolean(selectedItem(id)); });
+      const panel = document.createElement("section");
+      panel.className = "addon-card" + (enabled ? " selected" : "");
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "pill" + (enabled ? " active" : "");
+      toggle.textContent = (enabled ? "✓ " : "+ ") + group.name;
+      toggle.addEventListener("click", function () {
+        if (enabled) {
+          state.selected = state.selected.filter(function (item) { return !group.items.includes(item.id); });
+        } else {
+          group.items.forEach(function (id) {
+            if (!selectedItem(id)) state.selected.push(routineItemWithMetadata({
+              id: id, variant: "Machine", sets: 2, reps: state.defaultReps, rest: state.defaultRest
+            }));
+          });
+        }
+        renderSideAddOns();
+        renderBuilderExercises();
+      });
+      panel.appendChild(toggle);
+      group.items.forEach(function (id) {
+        const definition = exerciseById[id];
+        const item = selectedItem(id);
+        const row = document.createElement("div");
+        row.className = "addon-row";
+        row.innerHTML = '<span><strong>' + escapeHtml(definition.name) + '</strong><small>' +
+          escapeHtml(definition.variants.Machine) + '</small></span><span class="set-quick">' +
+          '<button type="button" data-addon-step="-1" aria-label="Remove one ' + escapeHtml(definition.name) + ' set">−</button>' +
+          '<strong>' + (item ? item.sets : 2) + '</strong>' +
+          '<button type="button" data-addon-step="1" aria-label="Add one ' + escapeHtml(definition.name) + ' set">+</button></span>';
+        row.querySelectorAll("[data-addon-step]").forEach(function (button) {
+          button.addEventListener("click", function () {
+            let current = selectedItem(id);
+            if (!current) {
+              current = routineItemWithMetadata({
+                id: id, variant: "Machine", sets: 2, reps: state.defaultReps, rest: state.defaultRest
+              });
+              state.selected.push(current);
+            }
+            current.sets = Math.max(1, Math.min(10, Number(current.sets) + Number(button.dataset.addonStep)));
+            renderSideAddOns();
+            renderBuilderExercises();
+          });
+        });
+        panel.appendChild(row);
+      });
+      container.appendChild(panel);
+    });
+  }
+
   function renderBuilderExercises() {
     const exercises = catalog.filter(function (exercise) {
+      if (exercise.hidden) return false;
+      if (exercise.groups.some(function (group) { return group === "Core" || group === "Neck"; })) return false;
       const matchesGroup = state.filters.size === 0 ||
         exercise.groups.some(function (group) { return state.filters.has(group); });
       const search = state.exerciseSearch.trim().toLowerCase();
@@ -350,10 +547,13 @@
     $("exercisePicker").replaceChildren();
     $("exerciseEmpty").classList.toggle("hidden", exercises.length !== 0);
     exercises.forEach(function (exercise) {
+      const cableSearch = state.exerciseSearch.toLowerCase().includes("cable");
       const chosen = selectedItem(exercise.id) || {
-        id: exercise.id, variant: "Free Weight", sets: state.defaultSets,
+        id: exercise.id, variant: cableSearch ? "Machine" : "Free Weight", sets: state.defaultSets,
         reps: state.defaultReps, rest: state.defaultRest
       };
+      const displayedVariants = state.isoLateral && exercise.unilateral
+        ? exercise.unilateral : exercise.variants;
       const previous = storage.getLastTopSet(exercise.id, chosen.variant);
       const card = document.createElement("article");
       card.className = "exercise-choice" + (selectedItem(exercise.id) ? " selected" : "");
@@ -367,9 +567,11 @@
         '</button></div><div class="exercise-controls"><select aria-label="Variant for ' +
         escapeHtml(exercise.name) + '">' + Object.keys(exercise.variants).map(function (variant) {
           return '<option value="' + escapeHtml(variant) + '"' + (variant === chosen.variant ? " selected" : "") +
-            '>' + escapeHtml(exercise.variants[variant]) + '</option>';
-        }).join("") + '</select><input type="number" min="1" max="10" step="1" value="' +
-        Number(chosen.sets || 3) + '" aria-label="Number of sets"><input type="number" min="1" max="100" step="1" value="' +
+            '>' + escapeHtml(displayedVariants[variant] || exercise.variants[variant]) + '</option>';
+        }).join("") + '</select><button type="button" class="quick-step" data-card-step="-1" aria-label="Remove one set">−</button>' +
+        '<input type="number" min="1" max="10" step="1" value="' +
+        Number(chosen.sets || 2) + '" aria-label="Number of sets"><button type="button" class="quick-step" data-card-step="1" aria-label="Add one set">+</button>' +
+        '<input type="number" min="1" max="100" step="1" value="' +
         Number(chosen.reps || state.defaultReps) + '" aria-label="Default reps"><select class="rest-select" aria-label="Rest time">' +
         [120, 135, 150, 165, 180].map(function (seconds) {
           return '<option value="' + seconds + '"' + (Number(chosen.rest || state.defaultRest) === seconds ? " selected" : "") + ">" +
@@ -380,14 +582,21 @@
       check.addEventListener("click", function () {
         const current = selectedItem(exercise.id);
         if (current) state.selected = state.selected.filter(function (item) { return item.id !== exercise.id; });
-        else state.selected.push({
+        else state.selected.push(routineItemWithMetadata({
           id: exercise.id,
           variant: card.querySelector("select").value,
           sets: Math.max(1, Number(card.querySelector('input[aria-label="Number of sets"]').value) || state.defaultSets),
           reps: Math.max(1, Number(card.querySelector('input[aria-label="Default reps"]').value) || state.defaultReps),
           rest: Number(card.querySelector(".rest-select").value) || state.defaultRest
-        });
+        }));
         renderBuilderExercises();
+      });
+      card.querySelectorAll("[data-card-step]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          const input = card.querySelector('input[aria-label="Number of sets"]');
+          input.value = Math.max(1, Math.min(10, Number(input.value) + Number(button.dataset.cardStep)));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        });
       });
       card.querySelector("select").addEventListener("change", function (event) {
         const current = selectedItem(exercise.id);
@@ -396,7 +605,8 @@
       });
       card.querySelector('input[aria-label="Number of sets"]').addEventListener("change", function (event) {
         const current = selectedItem(exercise.id);
-        if (current) current.sets = Math.max(1, Math.min(10, Number(event.target.value) || 3));
+        if (current) current.sets = Math.max(1, Math.min(10, Number(event.target.value) || 2));
+        else event.target.value = Math.max(1, Math.min(10, Number(event.target.value) || 2));
       });
       card.querySelector('input[aria-label="Default reps"]').addEventListener("change", function (event) {
         const current = selectedItem(exercise.id);
@@ -408,20 +618,32 @@
       });
       $("exercisePicker").appendChild(card);
     });
-    $("selectedCount").textContent = state.selected.reduce(function (sum, item) { return sum + item.sets; }, 0) + " sets · " + state.selected.length + " exercises";
+    const setCount = state.selected.reduce(function (sum, item) { return sum + item.sets; }, 0);
+    $("selectedCount").textContent = setCount + " " + (setCount === 1 ? "set" : "sets") + " · " +
+      state.selected.length + " " + (state.selected.length === 1 ? "exercise" : "exercises");
   }
 
   function loadRoutine(routine) {
     state.selected = routine.items.map(function (item) {
-      const migratedId = item.id === "core" ? "cable-crunch" : (item.id === "neck" ? "neck-up-down" : item.id);
+      const migratedId = item.id === "core" ? "cable-crunch" :
+        item.id === "neck" ? "neck-up-down" :
+        window.LEGACY_EXERCISE_IDS && window.LEGACY_EXERCISE_IDS[item.id] || item.id;
       const definition = exerciseById[migratedId];
       if (!definition) throw new Error("Routine contains an unavailable exercise: " + item.id);
       const variant = definition.variants[item.variant] ? item.variant : "Free Weight";
-      return { id: migratedId, variant: variant, sets: Number(item.sets || state.defaultSets), reps: Number(item.reps || state.defaultReps), rest: Number(item.rest || state.defaultRest) };
+      return routineItemWithMetadata({
+        id: migratedId,
+        variant: variant,
+        sets: Number(item.sets || state.defaultSets),
+        reps: Number(item.reps || state.defaultReps),
+        rest: Number(item.rest || state.defaultRest),
+        image: item.image != null ? item.image : definition.image,
+        guide: item.guide || definition.guide || ""
+      });
     });
     state.selectedRoutineId = routine.id;
     state.selectedRoutineName = routine.name;
-    renderBuilderExercises();
+    applyIsoLateralMode(state.isoLateral);
   }
 
   function openBuilder() {
@@ -432,10 +654,13 @@
     state.selected = [];
     state.selectedRoutineId = null;
     state.selectedRoutineName = "";
-    state.defaultSets = 3;
+    state.defaultSets = 2;
     state.defaultReps = 8;
     state.defaultRest = 150;
     state.weighedToday = false;
+    state.isoLateral = false;
+    $("isoOff").classList.add("active");
+    $("isoOn").classList.remove("active");
     state.filters.clear();
     $("weighedNo").classList.add("active");
     $("weighedYes").classList.remove("active");
@@ -470,15 +695,22 @@
       restSeconds: state.defaultRest,
       restEndsAt: null,
       exercises: state.selected.map(function (item) {
+        const definition = exerciseById[item.id];
         const previous = storage.getLastTopSet(item.id, item.variant);
         return {
           id: item.id,
           variant: item.variant,
+          variantLabel: item.variantLabel || (item.isIsolateral && definition && definition.unilateral
+            ? definition.unilateral[item.variant] || definition.variants[item.variant]
+            : definition && definition.variants[item.variant] || item.variant),
+          isIsolateral: Boolean(item.isIsolateral),
+          image: item.image != null ? item.image : definition && definition.image || null,
+          guide: item.guide || definition && definition.guide || "",
           restSeconds: Number(item.rest || state.defaultRest),
           sets: Array.from({ length: Math.max(1, Number(item.sets)) }, function (_, index) {
             return {
               number: index + 1,
-              kind: "Working",
+              kind: item.id === "knee-wall-sit" ? "Warm-up" : "Working",
               weight: previous ? Number(previous.weight || 0) : 0,
               reps: previous ? Number(previous.reps || item.reps || state.defaultReps) : Number(item.reps || state.defaultReps),
               startedAt: null,
@@ -519,6 +751,10 @@
   }
 
   function beginRunner() {
+    if (state.session && state.session.type === "run") {
+      beginRunRunner();
+      return;
+    }
     setView("runner");
     acquireWakeLock();
     $("connectHr").disabled = !navigator.bluetooth;
@@ -526,9 +762,275 @@
     $("manualPeakWrap").classList.toggle("hidden", Boolean(state.heartCharacteristic));
     $("bluetoothHint").classList.toggle("hidden", Boolean(navigator.bluetooth));
     renderRunner();
+    if (state.session && state.session.heartRate) {
+      $("manualPeak").value = state.session.heartRate.manualPeak || "";
+    }
     clearInterval(state.timerId);
     state.timerId = setInterval(tick, 250);
     tick();
+  }
+
+  function startRun(event) {
+    event.preventDefault();
+    const week = Number($("runWeek").value);
+    const day = Number($("runDay").value);
+    const steps = buildRunSteps(week, day);
+    if (!steps.length) return showToast("Choose a valid run week and day.");
+    state.session = {
+      id: uid("run-"),
+      type: "run",
+      name: "Run · Week " + week + " · Day " + day,
+      week: week,
+      day: day,
+      startedAt: Date.now(),
+      endedAt: null,
+      currentStepIndex: 0,
+      phase: "ready",
+      steps: steps,
+      estimatedCalories: 0,
+      notes: "",
+      heartRate: { samples: [], average: null, peak: null, recoveries: [] }
+    };
+    state.cadenceBpm = 174;
+    state.runMuted = false;
+    $("cadenceBpm").value = "174";
+    $("cadenceReadout").textContent = "174 BPM";
+    persistSession();
+    $("runDialog").close();
+    beginRunRunner();
+  }
+
+  function beginRunRunner() {
+    setView("run");
+    acquireWakeLock();
+    $("runConnectHr").disabled = !navigator.bluetooth;
+    $("runConnectHr").classList.toggle("hidden", !navigator.bluetooth);
+    clearInterval(state.timerId);
+    state.timerId = setInterval(tick, 250);
+    renderRunRunner();
+    if (state.session.phase === "active") startCadenceForStep(currentRunStep());
+    tick();
+  }
+
+  function currentRunStep() {
+    if (!state.session || state.session.type !== "run") return null;
+    return state.session.steps[state.session.currentStepIndex] || null;
+  }
+
+  function renderRunRunner() {
+    if (!state.session || state.session.type !== "run") return;
+    const step = currentRunStep();
+    if (!step || state.session.phase === "complete") {
+      $("runHeading").textContent = "Run Complete";
+      $("runTarget").textContent = "Save this run to update the calendar.";
+      $("runAction").textContent = "ALL PHASES COMPLETE";
+      $("runAction").disabled = true;
+      stopCadence();
+      return;
+    }
+    $("runHeading").textContent = step.label;
+    $("runTarget").textContent = step.target || "Tap end phase when complete.";
+    $("runPhase").textContent = step.kind;
+    $("runStepCount").textContent = "Step " + (state.session.currentStepIndex + 1) + " of " + state.session.steps.length;
+    $("runAction").disabled = false;
+    $("runAction").textContent = state.session.phase === "active"
+      ? (step.durationSeconds ? "END PHASE" : "FINISH PHASE")
+      : state.session.phase === "paused" ? "RESUME PHASE" : "START PHASE";
+    $("runPrevious").disabled = state.session.currentStepIndex === 0;
+    $("runSkip").textContent = step.kind === "Rest / Stop" ? "Stop Rest" : "Next / Skip";
+    updateRunHrUi();
+  }
+
+  async function runAction() {
+    if (!state.session || state.session.type !== "run") return;
+    const step = currentRunStep();
+    if (!step || state.session.phase === "complete") return;
+    if (state.session.phase === "active") {
+      completeRunStep();
+    } else if (state.session.phase === "paused") {
+      const pausedFor = Math.max(0, Date.now() - Number(state.session.pausedAt || Date.now()));
+      state.session.phase = "active";
+      state.session.activeAt += pausedFor;
+      if (state.session.stepEndsAt) state.session.stepEndsAt += pausedFor;
+      if (step.startedAt) step.startedAt += pausedFor;
+      delete state.session.pausedAt;
+      startCadenceForStep(step);
+    } else {
+      unlockAudio();
+      const now = Date.now();
+      step.startedAt = now;
+      state.session.activeAt = now;
+      state.session.phase = "active";
+      state.session.stepEndsAt = step.durationSeconds ? now + step.durationSeconds * 1000 : null;
+      startCadenceForStep(step);
+    }
+    persistSession();
+    renderRunRunner();
+  }
+
+  function pauseRun() {
+    if (!state.session || state.session.type !== "run" || state.session.phase !== "active") return;
+    state.session.phase = "paused";
+    state.session.pausedAt = Date.now();
+    stopCadence();
+    persistSession();
+    renderRunRunner();
+  }
+
+  function completeRunStep() {
+    const step = currentRunStep();
+    if (step) step.endedAt = Date.now();
+    stopCadence();
+    if (state.session.currentStepIndex + 1 < state.session.steps.length) {
+      state.session.currentStepIndex += 1;
+      state.session.phase = "ready";
+      state.session.stepEndsAt = null;
+    } else {
+      state.session.phase = "complete";
+      state.session.completedAt = Date.now();
+      state.session.endedAt = Date.now();
+    }
+    persistSession();
+    renderRunRunner();
+  }
+
+  function skipRunStep(backward) {
+    if (!state.session || state.session.type !== "run") return;
+    if (backward) {
+      state.session.currentStepIndex = Math.max(0, state.session.currentStepIndex - 1);
+      state.session.phase = "ready";
+      state.session.stepEndsAt = null;
+      stopCadence();
+    } else {
+      completeRunStep();
+    }
+    persistSession();
+    renderRunRunner();
+  }
+
+  function tickRun() {
+    const session = state.session;
+    if (!session || session.type !== "run") return;
+    const now = Date.now();
+    $("runElapsed").textContent = session.phase === "paused" ? "PAUSED" : formatClock(
+      Number(session.endedAt || session.completedAt || now) - session.startedAt);
+    const step = currentRunStep();
+    if (!step) return;
+    const elapsed = step.startedAt ? now - step.startedAt : 0;
+    if (session.stepEndsAt && session.phase === "active") {
+      $("runPhaseTimer").textContent = formatClock(Math.max(0, session.stepEndsAt - now));
+      if (now >= session.stepEndsAt) completeRunStep();
+    } else {
+      $("runPhaseTimer").textContent = formatClock(Math.max(0, elapsed));
+    }
+    updateRunHrUi();
+  }
+
+  function cadenceForStep(step) {
+    if (!step || step.kind === "Rest / Stop") return 0;
+    if (step.kind === "Walk / Easy") return 110;
+    return state.cadenceBpm;
+  }
+
+  function pulseOnce() {
+    if (!state.audioContext || state.audioContext.state !== "running" || state.runMuted) return;
+    try {
+      const oscillator = state.audioContext.createOscillator();
+      const gain = state.audioContext.createGain();
+      oscillator.frequency.value = 900;
+      gain.gain.setValueAtTime(0.0001, state.audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.16, state.audioContext.currentTime + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, state.audioContext.currentTime + 0.07);
+      oscillator.connect(gain).connect(state.audioContext.destination);
+      oscillator.start();
+      oscillator.stop(state.audioContext.currentTime + 0.075);
+    } catch (error) {
+      console.info("Cadence pulse failed:", error.message);
+    }
+  }
+
+  async function startCadenceForStep(step) {
+    stopCadence();
+    const bpm = cadenceForStep(step);
+    if (!bpm || state.runMuted) {
+      $("cadenceStatus").textContent = step && step.kind === "Rest / Stop"
+        ? "Cadence is silent during Rest / Stop."
+        : "Cadence muted.";
+      return;
+    }
+    $("cadenceStatus").textContent = bpm + " BPM cadence · " + step.kind;
+    unlockAudio();
+    pulseOnce();
+    state.runPulseTimer = setInterval(pulseOnce, 60000 / bpm);
+  }
+
+  function stopCadence() {
+    if (state.runPulseTimer) clearInterval(state.runPulseTimer);
+    state.runPulseTimer = null;
+  }
+
+  function toggleCadenceMute() {
+    state.runMuted = !state.runMuted;
+    $("cadenceMute").textContent = state.runMuted ? "Unmute Cadence" : "Mute Cadence";
+    $("cadenceMute").setAttribute("aria-pressed", state.runMuted ? "true" : "false");
+    const step = currentRunStep();
+    if (state.session && state.session.type === "run" && state.session.phase === "active") {
+      if (state.runMuted) stopCadence();
+      else startCadenceForStep(step);
+    }
+  }
+
+  function updateRunHrUi() {
+    const bpm = currentBpm();
+    const zone = hrZone(bpm);
+    $("runLiveBpm").innerHTML = (bpm || "--") + " <small>BPM</small>";
+    $("runHrZone").textContent = zone.label;
+    $("runHrZone").className = zone.number ? "zone-" + zone.number : "";
+    $("runPeakBpm").textContent = state.session && state.session.heartRate.peak || "--";
+  }
+
+  async function saveRunSession() {
+    if (!state.session || state.session.type !== "run") return;
+    if (!await confirmAction("End and save this run, then return to the calendar?",
+      "End & Save run", "Save Run", false)) return;
+    const current = currentRunStep();
+    if (current && current.startedAt && !current.endedAt) current.endedAt =
+      state.session.pausedAt ? Number(state.session.pausedAt) : Date.now();
+    state.session.endedAt = state.session.completedAt || Date.now();
+    state.session.phase = "saved";
+    const samples = state.session.heartRate.samples.map(function (sample) { return sample.bpm; });
+    state.session.heartRate.average = samples.length
+      ? Math.round(samples.reduce(function (a, b) { return a + b; }, 0) / samples.length) : null;
+    state.session.estimatedCalories = 0;
+    stopCadence();
+    storage.saveSession(state.session);
+    state.session = null;
+    clearInterval(state.timerId);
+    state.timerId = null;
+    releaseWakeLock();
+    renderCalendar();
+    setView("home");
+    showFeedback("Run saved. Today's calendar is updated.");
+  }
+
+  async function discardRunSession() {
+    if (!state.session || state.session.type !== "run" ||
+        !await confirmAction("Discard this run? You can undo for 10 seconds.",
+          "Discard run", "Discard Run")) return;
+    const discarded = JSON.parse(JSON.stringify(state.session));
+    stopCadence();
+    storage.discardActiveSession();
+    state.session = null;
+    clearInterval(state.timerId);
+    state.timerId = null;
+    releaseWakeLock();
+    setView("home");
+    offerUndo("Run discarded", function () {
+      state.session = discarded;
+      persistSession();
+      setView("home");
+      showToast("Run restored.");
+    });
   }
 
   async function acquireWakeLock() {
@@ -623,7 +1125,9 @@
     [$("setWeight"), $("setReps"), $("setRpe"), $("setRir")].forEach(function (input) {
       input.setAttribute("aria-invalid", "false");
     });
-    $("runnerVariantName").textContent = definition ? definition.variants[exercise.variant] : "";
+    $("runnerVariantName").textContent = exercise.variantLabel ||
+      (definition ? definition.variants[exercise.variant] : exercise.variant);
+    $("runnerGuide").textContent = exercise.guide || definition && definition.guide || "";
     $("runnerModality").textContent = exercise.variant;
     $("runnerProgress").textContent = "Exercise " + (state.session.currentExerciseIndex + 1) + " of " + state.session.exercises.length;
     $("setCounter").textContent = complete ? "Workout complete" :
@@ -795,11 +1299,11 @@
     const rpe = $("setRpe").value === "" ? null : Number($("setRpe").value);
     const rir = $("setRir").value === "" ? null : Number($("setRir").value);
     const weightValid = Number.isFinite(weight) && weight >= 0 && weight <= 2000;
-    const repsValid = Number.isFinite(reps) && reps >= 0 && reps <= 200;
+    const repsValid = Number.isFinite(reps) && reps >= 1 && reps <= 200;
     const rpeValid = rpe === null || (rpe >= 1 && rpe <= 10);
     const rirValid = rir === null || (rir >= 0 && rir <= 10);
     state.inputInvalid = !weightValid ? "Weight must be between 0 and 2,000." :
-      !repsValid ? "Reps must be between 0 and 200." :
+      !repsValid ? "Reps must be between 1 and 200." :
       !rpeValid ? "RPE must be between 1 and 10." :
       !rirValid ? "RIR must be between 0 and 10." : false;
     $("setWeight").setAttribute("aria-invalid", weightValid ? "false" : "true");
@@ -834,8 +1338,9 @@
   }
 
   function updateZeroConfirmation(set) {
-    const needsConfirmation = Boolean(set && (Number(set.weight) === 0 || Number(set.reps) === 0));
+    const needsConfirmation = Boolean(set && Number(set.weight) === 0);
     $("allowZeroWrap").classList.toggle("hidden", !needsConfirmation);
+    if (!needsConfirmation) $("allowZeroSet").checked = false;
   }
 
   function validateSetValues(set, confirmZeros) {
@@ -850,19 +1355,23 @@
     let message = "";
     if (!Number.isFinite(weight) || weight < 0 || weight > 2000) {
       message = "Weight must be between 0 and 2,000.";
-    } else if (!Number.isFinite(reps) || reps < 0 || reps > 200) {
-      message = "Reps must be between 0 and 200.";
+    } else if (!Number.isFinite(reps) || reps < 1 || reps > 200) {
+      message = "Reps must be between 1 and 200.";
     } else if (set.rpe != null && (Number(set.rpe) < 1 || Number(set.rpe) > 10)) {
       message = "RPE must be between 1 and 10.";
     } else if (set.rir != null && (Number(set.rir) < 0 || Number(set.rir) > 10)) {
       message = "RIR must be between 0 and 10.";
-    } else if ((weight === 0 || reps === 0) && !set.allowZero) {
-      message = "Weight or reps are zero. Tick the confirmation shown above to allow this intentional set.";
+    } else if (reps === 0) {
+      message = "Reps cannot be zero. Enter at least 1 rep.";
+      $("setReps").setAttribute("aria-invalid", "true");
+    } else if (weight === 0 && !set.allowZero) {
+      message = "Weight is zero. Tick the zero-load confirmation shown above if this is intentional.";
+      $("setWeight").setAttribute("aria-invalid", "true");
     }
     $("setValidation").textContent = message;
     $("setValidation").classList.toggle("hidden", !message);
-    const allowedZero = (weight === 0 || reps === 0) && set.allowZero &&
-      weight >= 0 && weight <= 2000 && reps >= 0 && reps <= 200 &&
+    const allowedZero = weight === 0 && reps > 0 && set.allowZero &&
+      weight <= 2000 && reps <= 200 &&
       (set.rpe == null || (Number(set.rpe) >= 1 && Number(set.rpe) <= 10)) &&
       (set.rir == null || (Number(set.rir) >= 0 && Number(set.rir) <= 10));
     return !message || allowedZero;
@@ -873,6 +1382,8 @@
     if (state.session.phase === "paused") return resumeWorkout();
     state.session.resumePhase = state.session.phase;
     state.session.pausedAt = Date.now();
+    state.session.pausedExerciseIndex = state.session.currentExerciseIndex;
+    state.session.pausedSetIndex = state.session.currentSetIndex;
     state.session.phase = "paused";
     releaseWakeLock();
     persistSession();
@@ -883,8 +1394,16 @@
     if (!state.session || state.session.phase !== "paused") return;
     const pausedFor = Math.max(0, Date.now() - Number(state.session.pausedAt || Date.now()));
     state.session.phase = state.session.resumePhase || "ready";
+    if (Number.isInteger(state.session.pausedExerciseIndex)) {
+      state.session.currentExerciseIndex = state.session.pausedExerciseIndex;
+    }
+    if (Number.isInteger(state.session.pausedSetIndex)) {
+      state.session.currentSetIndex = state.session.pausedSetIndex;
+    }
     delete state.session.resumePhase;
     delete state.session.pausedAt;
+    delete state.session.pausedExerciseIndex;
+    delete state.session.pausedSetIndex;
     if (state.session.phase === "rest" && state.session.restEndsAt) state.session.restEndsAt += pausedFor;
     if (state.session.phase === "active-set" && currentSet() && currentSet().startedAt) currentSet().startedAt += pausedFor;
     persistSession();
@@ -894,6 +1413,10 @@
 
   function tick() {
     if (!state.session) return;
+    if (state.session.type === "run") {
+      tickRun();
+      return;
+    }
     const now = Date.now();
     $("sessionTimer").textContent = state.session.phase === "paused"
       ? "PAUSED"
@@ -993,8 +1516,8 @@
     const reps = Number(set.reps);
     if (!set.startedAt || !set.endedAt) return { field: "setAction", label: "completion", message: "Set was started but not completed, or is still pending." };
     if (!Number.isFinite(weight) || weight < 0 || weight > 2000) return { field: "setWeight", label: "weight", message: "Weight must be between 0 and 2,000." };
-    if (!Number.isFinite(reps) || reps < 0 || reps > 200) return { field: "setReps", label: "reps", message: "Reps must be between 0 and 200." };
-    if ((weight === 0 || reps === 0) && set.allowZero !== true) return { field: "allowZeroSet", label: "zero confirmation", message: "Confirm the intentional zero-load/bodyweight set." };
+    if (!Number.isFinite(reps) || reps < 1 || reps > 200) return { field: "setReps", label: "reps", message: "Reps must be between 1 and 200; zero reps cannot be logged." };
+    if (weight === 0 && set.allowZero !== true) return { field: "allowZeroSet", label: "zero-load confirmation", message: "Confirm the intentional zero-load/bodyweight set." };
     if (set.rpe != null && (Number(set.rpe) < 1 || Number(set.rpe) > 10)) return { field: "setRpe", label: "RPE", message: "RPE must be between 1 and 10." };
     if (set.rir != null && (Number(set.rir) < 0 || Number(set.rir) > 10)) return { field: "setRir", label: "RIR", message: "RIR must be between 0 and 10." };
     return null;
@@ -1032,11 +1555,27 @@
   }
 
   function focusWorkoutIssue(issue) {
+    const preserveCurrentInput = Boolean(state.inputInvalid) &&
+      issue.exerciseIndex === state.session.currentExerciseIndex &&
+      issue.setIndex === state.session.currentSetIndex;
+    const draft = preserveCurrentInput ? {
+      weight: $("setWeight").value,
+      reps: $("setReps").value,
+      rpe: $("setRpe").value,
+      rir: $("setRir").value
+    } : null;
     state.session.currentExerciseIndex = issue.exerciseIndex;
     state.session.currentSetIndex = issue.setIndex;
     if (state.session.completedAt) state.session.baseCompletedAt = Number(state.session.completedAt);
     state.session.phase = "ready";
     renderRunner();
+    if (draft) {
+      $("setWeight").value = draft.weight;
+      $("setReps").value = draft.reps;
+      $("setRpe").value = draft.rpe;
+      $("setRir").value = draft.rir;
+      state.inputInvalid = issue.message;
+    }
     const field = $(issue.field);
     if (field) {
       field.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1167,6 +1706,7 @@
     } else if (state.session && state.session.phase === "rest") {
       $("recoveryCopy").textContent = state.lastBpmAtRestStart ? "Measuring 60-second recovery…" : "Live HR needed to measure recovery";
     }
+    if (state.session && state.session.type === "run") updateRunHrUi();
   }
 
   async function connectHr() {
@@ -1187,6 +1727,7 @@
       characteristic.addEventListener("characteristicvaluechanged", onHeartRateValue);
       await characteristic.startNotifications();
       $("connectHr").textContent = "Connected · " + (device.name || "HR Strap");
+      $("runConnectHr").textContent = "Connected · " + (device.name || "HR Strap");
       $("manualPeakWrap").classList.add("hidden");
       $("bluetoothHint").classList.add("hidden");
       showToast("Heart-rate sensor connected.");
@@ -1211,12 +1752,17 @@
   function onHrDisconnected() {
     state.heartCharacteristic = null;
     $("connectHr").textContent = "Reconnect HR (BLE)";
+    $("runConnectHr").textContent = "Reconnect HR (BLE)";
     $("manualPeakWrap").classList.remove("hidden");
     $("bluetoothHint").classList.toggle("hidden", Boolean(navigator.bluetooth));
     showToast("Heart-rate sensor disconnected. You can reconnect.");
   }
 
   function openSummary(items, date) {
+    if (items.length && items.some(function (item) { return item.type === "run"; })) {
+      openRunSummary(items, date);
+      return;
+    }
     state.summaryItems = items;
     const title = items.length > 1 ? items.length + " Workouts" : items[0].name;
     $("summaryDate").textContent = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -1248,6 +1794,8 @@
       return '<div class="summary-metric"><span>' + escapeHtml(metric[0]) + '</span><strong>' +
         escapeHtml(metric[1]) + '</strong></div>';
     }).join("");
+    $("summaryMetrics").insertAdjacentHTML("beforeend",
+      '<div class="summary-metric calorie-note"><span>Calorie basis</span><strong>Lean mass + timed MET set/rest estimate; HR is not included.</strong></div>');
     $("summaryWorkoutNotes").value = items.length === 1 ? (items[0].notes || "") : "";
     $("summaryWorkoutNotes").disabled = items.length !== 1;
     $("editCurrentSummary").classList.toggle("hidden", items.length !== 1);
@@ -1261,7 +1809,11 @@
         '</span></div>' + entry.exercises.map(function (exercise, exerciseIndex) {
         const definition = exerciseById[exercise.id];
         return '<section class="summary-exercise"><h3>' + escapeHtml(definition ? definition.name : exercise.id) +
-          '</h3><p class="muted">' + escapeHtml(exercise.variant) + '</p><button type="button" class="compact-button" data-add-session="' +
+          '</h3><p class="muted">' + escapeHtml(exercise.variantLabel ||
+            (definition && definition.variants[exercise.variant]) || exercise.variant) +
+          (exercise.isIsolateral ? ' · Iso-lateral' : '') + '</p><p class="form-hint">' +
+          escapeHtml(exercise.guide || (definition && definition.guide) || "") +
+          '</p><button type="button" class="compact-button" data-add-session="' +
           sessionIndex + '" data-add-exercise="' + exerciseIndex + '">+ Add Set</button><div class="summary-set-list">' +
           exercise.sets.map(function (set, setIndex) {
             return '<div class="summary-set' + (set.kind === "Warm-up" ? " warmup" : "") +
@@ -1291,6 +1843,43 @@
           Number(button.dataset.addExercise), state.summaryItems[Number(button.dataset.addSession)] !== state.session);
       });
     });
+    if (!$("summaryDialog").open) $("summaryDialog").showModal();
+  }
+
+  function openRunSummary(items, date) {
+    state.summaryItems = items;
+    $("summaryDate").textContent = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+    $("summaryTitle").textContent = items.length > 1 ? items.length + " Runs" : items[0].name;
+    const totalDuration = items.reduce(function (sum, session) {
+      return sum + Math.max(0, Number(session.endedAt || session.completedAt || Date.now()) - Number(session.startedAt));
+    }, 0);
+    const peak = items.reduce(function (best, session) {
+      return Math.max(best, Number(session.heartRate && session.heartRate.peak || 0));
+    }, 0);
+    const averages = items.filter(function (session) { return session.heartRate && session.heartRate.average; })
+      .map(function (session) { return session.heartRate.average; });
+    $("summaryMetrics").innerHTML =
+      '<div class="summary-metric"><span>Duration</span><strong>' + formatClock(totalDuration) + '</strong></div>' +
+      '<div class="summary-metric"><span>Peak / Avg BPM</span><strong>' + (peak || "—") + ' / ' +
+      (averages.length ? Math.round(averages.reduce(function (a, b) { return a + b; }, 0) / averages.length) : "—") +
+      '</strong></div>';
+    $("summaryExercises").innerHTML = items.map(function (session) {
+      if (session.type !== "run") {
+        return '<section class="summary-exercise"><h3>' + escapeHtml(session.name || "Workout") +
+          '</h3><p class="muted">' + session.exercises.length + ' ' +
+          (session.exercises.length === 1 ? "exercise" : "exercises") + '</p></section>';
+      }
+      return '<section class="summary-exercise"><h3>Week ' + session.week + ' · Day ' + session.day +
+        '</h3><div class="summary-set-list">' + session.steps.map(function (step) {
+          const duration = step.startedAt && step.endedAt ? formatClock(step.endedAt - step.startedAt) : "not completed";
+          return '<div class="summary-set"><span>' + escapeHtml(step.kind) + ' · ' +
+            escapeHtml(step.label) + '</span><strong>' + escapeHtml(duration) + '</strong></div>';
+        }).join("") + '</div></section>';
+    }).join("");
+    $("summaryWorkoutNotes").value = items.length === 1 ? items[0].notes || "" : "";
+    $("summaryWorkoutNotes").disabled = items.length !== 1;
+    $("editCurrentSummary").classList.add("hidden");
+    $("deleteCurrentSummary").classList.toggle("hidden", items.length !== 1 || items[0] === state.session);
     if (!$("summaryDialog").open) $("summaryDialog").showModal();
   }
 
@@ -1390,6 +1979,15 @@
       pr: false
     };
     exercise.sets.push(added);
+    if (!saved && session === state.session) {
+      state.session.currentExerciseIndex = exerciseIndex;
+      state.session.currentSetIndex = exercise.sets.length - 1;
+      if (state.session.phase === "complete") {
+        state.session.baseCompletedAt = Number(state.session.completedAt || Date.now());
+        state.session.phase = "ready";
+        delete state.session.reopenedAt;
+      }
+    }
     persistEditedSession(session, saved);
     openSetEditor(session, exerciseIndex, exercise.sets.length - 1, saved);
     openSummary(state.summaryItems, new Date(session.startedAt));
@@ -1428,6 +2026,7 @@
     Object.assign(set, updated);
     persistEditedSession(editor.session, editor.saved);
     $("setEditorDialog").close();
+    if (state.session === editor.session) renderRunner();
     if ($("summaryDialog").open) openSummary(state.summaryItems, new Date(editor.session.startedAt));
     showFeedback("Set updated.");
     offerUndo("Set updated", function () {
@@ -1456,6 +2055,10 @@
         editor.exerciseIndex === state.session.currentExerciseIndex) {
       if (editor.setIndex < state.session.currentSetIndex) state.session.currentSetIndex -= 1;
       state.session.currentSetIndex = Math.max(0, Math.min(state.session.currentSetIndex, exercise.sets.length - 1));
+      if (state.session.phase === "paused") {
+        state.session.pausedExerciseIndex = state.session.currentExerciseIndex;
+        state.session.pausedSetIndex = state.session.currentSetIndex;
+      }
       if (deletedWasCurrent && (state.session.phase === "rest" || state.session.phase === "active-set" || state.session.phase === "paused")) {
           state.session.phase = "ready";
         state.session.restEndsAt = null;
@@ -1518,7 +2121,12 @@
         id: existingId || uid("routine-"),
         name: $("routineName").value.trim(),
         items: state.selected.map(function (item) {
-          return { id: item.id, variant: item.variant, sets: item.sets, reps: item.reps || state.defaultReps, rest: item.rest || state.defaultRest };
+          return {
+            id: item.id, variant: item.variant, sets: item.sets,
+            reps: item.reps || state.defaultReps, rest: item.rest || state.defaultRest,
+            image: item.image != null ? item.image : exerciseById[item.id] && exerciseById[item.id].image || null,
+            guide: item.guide || exerciseById[item.id] && exerciseById[item.id].guide || ""
+          };
         })
       };
       storage.saveCustomRoutine(routine);
@@ -1624,13 +2232,15 @@
   function renderHistory() {
     const sessions = storage.getSessions().slice().reverse();
     $("historyList").innerHTML = sessions.length ? sessions.map(function (session) {
-      const sets = session.exercises.reduce(function (total, exercise) {
+      const sets = (session.exercises || []).reduce(function (total, exercise) {
         return total + exercise.sets.filter(function (set) { return set.endedAt; }).length;
       }, 0);
       return '<article class="history-card" data-history-id="' + escapeHtml(session.id) +
         '"><div><h3>' + escapeHtml(session.name || "Workout") + '</h3><p>' +
-        escapeHtml(new Date(session.startedAt).toLocaleDateString()) + ' · ' + sets +
-        ' sets · ~' + Number(session.estimatedCalories || 0) + ' kcal</p></div>' +
+        escapeHtml(new Date(session.startedAt).toLocaleDateString()) + ' · ' +
+        (session.type === "run" ? formatClock(Number(session.endedAt || 0) - Number(session.startedAt || 0)) + ' run' :
+          sets + ' ' + (sets === 1 ? "set" : "sets") + ' · ~' + Number(session.estimatedCalories || 0) + ' kcal') +
+        '</p></div>' +
         '<button type="button" class="compact-button">Open &amp; Edit</button></article>';
     }).join("") : '<p class="muted">No logged workouts yet.</p>';
     $("historyList").querySelectorAll("[data-history-id]").forEach(function (card) {
@@ -1692,12 +2302,39 @@
     $("workoutToday").addEventListener("click", openBuilder);
     $("cancelBuilder").addEventListener("click", function () { setView("home"); });
     $("startWorkout").addEventListener("click", startWorkout);
+    $("runWeek").addEventListener("change", renderRunPreview);
+    $("runDay").addEventListener("change", renderRunPreview);
+    $("runForm").addEventListener("submit", startRun);
+    $("runAction").addEventListener("click", runAction);
+    $("runPrevious").addEventListener("click", function () { skipRunStep(true); });
+    $("runSkip").addEventListener("click", function () { skipRunStep(false); });
+    $("runStop").addEventListener("click", function () {
+      if (!state.session || state.session.type !== "run") return;
+      if (state.session.phase === "active") pauseRun();
+      else if (state.session.phase === "paused") runAction();
+    });
+    $("runCalendar").addEventListener("click", function () {
+      persistSession();
+      stopCadence();
+      setView("home");
+      showToast("Run remains saved. Tap Resume Run when ready.");
+    });
+    $("cadenceMute").addEventListener("click", toggleCadenceMute);
+    $("cadenceBpm").addEventListener("input", function () {
+      state.cadenceBpm = Math.max(170, Math.min(178, Number(this.value)));
+      $("cadenceReadout").textContent = state.cadenceBpm + " BPM";
+      if (state.session && state.session.type === "run" && state.session.phase === "active" &&
+          currentRunStep() && currentRunStep().kind !== "Walk / Easy") startCadenceForStep(currentRunStep());
+    });
+    $("runConnectHr").addEventListener("click", connectHr);
+    $("saveRun").addEventListener("click", saveRunSession);
+    $("runDiscard").addEventListener("click", discardRunSession);
     $("exerciseSearch").addEventListener("input", function () {
       state.exerciseSearch = this.value;
       renderBuilderExercises();
     });
     $("defaultSets").addEventListener("change", function () {
-      state.defaultSets = Math.max(1, Math.min(10, Number(this.value) || 3));
+      state.defaultSets = Math.max(1, Math.min(10, Number(this.value) || 2));
       this.value = state.defaultSets;
       state.selected.forEach(function (item) { item.sets = state.defaultSets; });
       renderBuilderExercises();
@@ -1727,6 +2364,8 @@
       $("todayWeightWrap").classList.remove("hidden");
       $("todayWeightInput").focus();
     });
+    $("isoOff").addEventListener("click", function () { applyIsoLateralMode(false); });
+    $("isoOn").addEventListener("click", function () { applyIsoLateralMode(true); });
     $("previousMonth").addEventListener("click", function () {
       state.calendarDate = new Date(state.calendarDate.getFullYear(), state.calendarDate.getMonth() - 1, 1);
       renderCalendar();
@@ -1776,6 +2415,7 @@
       if (!state.session) return;
       const bpm = Math.max(0, Math.min(250, Number(this.value) || 0));
       state.session.heartRate.peak = bpm || null;
+      state.session.heartRate.manualPeak = bpm || null;
       updateHrUi();
       persistSession();
     });
@@ -1895,7 +2535,7 @@
   function init() {
     bindEvents();
     renderCalendar();
-    $("appVersion").textContent = "IronLog 1.8.0 · cache v8";
+    $("appVersion").textContent = "IronLog 2.0.0 · cache v10";
     if (!navigator.bluetooth) {
       $("connectHr").classList.add("hidden");
       $("bluetoothHint").classList.remove("hidden");
