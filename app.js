@@ -14,6 +14,8 @@
     selectedRoutineId: null,
     selectedRoutineName: "",
     defaultSets: 3,
+    defaultReps: 8,
+    defaultRest: 150,
     weighedToday: false,
     exerciseSearch: "",
     session: null,
@@ -50,6 +52,11 @@
     return year + "-" + month + "-" + day;
   }
 
+  function currentWeightUnit() {
+    const profile = storage.getProfile();
+    return profile && profile.weightUnit === "kg" ? "kg" : "lb";
+  }
+
   function formatClock(milliseconds) {
     const seconds = Math.max(0, Math.floor(milliseconds / 1000));
     const hours = Math.floor(seconds / 3600);
@@ -68,19 +75,20 @@
   }
 
   function showFeedback(message, type) {
-    showToast(message);
-    const notice = $("globalNotice");
-    notice.textContent = message;
-    notice.className = "global-notice" + (type === "error" ? " error" : "");
-    clearTimeout(showFeedback.timeout);
-    showFeedback.timeout = setTimeout(function () { notice.classList.add("hidden"); }, 5000);
-    if ($("settingsStatus")) {
+    const settingsOpen = $("settingsDialog") && $("settingsDialog").open;
+    $("globalNotice").classList.add("hidden");
+    if (settingsOpen) {
       $("settingsStatus").textContent = message;
       $("settingsStatus").className = "inline-message" + (type === "error" ? " error" : "");
+    } else {
+      showToast(message);
     }
   }
 
   function offerUndo(message, action) {
+    document.querySelectorAll("dialog[open]").forEach(function (dialog) {
+      if (dialog.id !== "confirmDialog") dialog.close();
+    });
     state.undoAction = action;
     $("undoMessage").textContent = message;
     $("undoToast").classList.remove("hidden");
@@ -101,11 +109,12 @@
     }
   }
 
-  function confirmAction(message, title, confirmLabel, dangerous) {
+  function confirmAction(message, title, confirmLabel, dangerous, cancelLabel) {
     if (state.confirmResolver) state.confirmResolver(false);
     $("confirmTitle").textContent = title || "Confirm action";
     $("confirmMessage").textContent = message;
     $("confirmAccept").textContent = confirmLabel || "Confirm";
+    $("confirmCancel").textContent = cancelLabel || "Cancel";
     $("confirmAccept").className = dangerous === false ? "primary-button" : "danger-button";
     return new Promise(function (resolve) {
       state.confirmResolver = resolve;
@@ -246,6 +255,8 @@
       (map[key] || (map[key] = [])).push(session);
       return map;
     }, {});
+    const isCurrentMonth = year === new Date().getFullYear() && month === new Date().getMonth();
+    $("calendarHeading").textContent = isCurrentMonth ? "This Month" : first.toLocaleDateString(undefined, { month: "long" });
     $("monthLabel").textContent = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
     const grid = $("calendarGrid");
     grid.replaceChildren();
@@ -273,7 +284,7 @@
     $("monthWorkouts").textContent = monthSessions.length;
     $("monthSets").textContent = monthSessions.reduce(function (sum, session) {
       return sum + session.exercises.reduce(function (exerciseSum, exercise) {
-        return exerciseSum + exercise.sets.filter(function (set) { return set.endedAt; }).length;
+        return exerciseSum + exercise.sets.filter(function (set) { return set.startedAt && set.endedAt; }).length;
       }, 0);
     }, 0);
     $("monthCalories").textContent = monthSessions.reduce(function (sum, session) {
@@ -301,6 +312,8 @@
   function renderBuilder() {
     showAllRoutines(state.selectedRoutineId);
     $("defaultSets").value = state.defaultSets;
+    $("defaultReps").value = state.defaultReps;
+    $("defaultRest").value = state.defaultRest;
     const filterContainer = $("muscleFilters");
     filterContainer.replaceChildren();
     window.EXERCISE_GROUPS.forEach(function (group) {
@@ -329,20 +342,26 @@
         exercise.groups.some(function (group) { return state.filters.has(group); });
       const search = state.exerciseSearch.trim().toLowerCase();
       const matchesSearch = !search || exercise.name.toLowerCase().includes(search) ||
+        (exercise.aliases || []).some(function (alias) { return alias.toLowerCase().includes(search); }) ||
         exercise.groups.some(function (group) { return group.toLowerCase().includes(search); }) ||
         Object.values(exercise.variants).some(function (variant) { return variant.toLowerCase().includes(search); });
       return matchesGroup && matchesSearch;
     });
     $("exercisePicker").replaceChildren();
+    $("exerciseEmpty").classList.toggle("hidden", exercises.length !== 0);
     exercises.forEach(function (exercise) {
-      const chosen = selectedItem(exercise.id) || { id: exercise.id, variant: "Free Weight", sets: state.defaultSets };
+      const chosen = selectedItem(exercise.id) || {
+        id: exercise.id, variant: "Free Weight", sets: state.defaultSets,
+        reps: state.defaultReps, rest: state.defaultRest
+      };
       const previous = storage.getLastTopSet(exercise.id, chosen.variant);
       const card = document.createElement("article");
       card.className = "exercise-choice" + (selectedItem(exercise.id) ? " selected" : "");
       card.innerHTML =
         '<div class="exercise-choice-top"><div><h3>' + escapeHtml(exercise.name) +
         '</h3><p>' + escapeHtml(exercise.groups.join(" · ")) + '</p><p class="previous-copy">' +
-        (previous ? "Previous: " + escapeHtml(previous.weight) + " × " + escapeHtml(previous.reps) + " reps" : "No previous performance") +
+        (previous ? "Previous: " + escapeHtml(previous.weight) + " " + currentWeightUnit() + " × " +
+          escapeHtml(previous.reps) + " reps" : "No previous performance") +
         '</p></div><button type="button" class="check-button" aria-label="Select ' +
         escapeHtml(exercise.name) + '">' + (selectedItem(exercise.id) ? "✓" : "+") +
         '</button></div><div class="exercise-controls"><select aria-label="Variant for ' +
@@ -350,7 +369,12 @@
           return '<option value="' + escapeHtml(variant) + '"' + (variant === chosen.variant ? " selected" : "") +
             '>' + escapeHtml(exercise.variants[variant]) + '</option>';
         }).join("") + '</select><input type="number" min="1" max="10" step="1" value="' +
-        Number(chosen.sets || 3) + '" aria-label="Number of sets"></div>';
+        Number(chosen.sets || 3) + '" aria-label="Number of sets"><input type="number" min="1" max="100" step="1" value="' +
+        Number(chosen.reps || state.defaultReps) + '" aria-label="Default reps"><select class="rest-select" aria-label="Rest time">' +
+        [120, 135, 150, 165, 180].map(function (seconds) {
+          return '<option value="' + seconds + '"' + (Number(chosen.rest || state.defaultRest) === seconds ? " selected" : "") + ">" +
+            formatClock(seconds * 1000) + '</option>';
+        }).join("") + '</select></div>';
       const check = card.querySelector(".check-button");
       check.classList.toggle("selected", Boolean(selectedItem(exercise.id)));
       check.addEventListener("click", function () {
@@ -359,7 +383,9 @@
         else state.selected.push({
           id: exercise.id,
           variant: card.querySelector("select").value,
-          sets: Math.max(1, Number(card.querySelector("input").value) || state.defaultSets)
+          sets: Math.max(1, Number(card.querySelector('input[aria-label="Number of sets"]').value) || state.defaultSets),
+          reps: Math.max(1, Number(card.querySelector('input[aria-label="Default reps"]').value) || state.defaultReps),
+          rest: Number(card.querySelector(".rest-select").value) || state.defaultRest
         });
         renderBuilderExercises();
       });
@@ -368,9 +394,17 @@
         if (current) current.variant = event.target.value;
         renderBuilderExercises();
       });
-      card.querySelector("input").addEventListener("change", function (event) {
+      card.querySelector('input[aria-label="Number of sets"]').addEventListener("change", function (event) {
         const current = selectedItem(exercise.id);
         if (current) current.sets = Math.max(1, Math.min(10, Number(event.target.value) || 3));
+      });
+      card.querySelector('input[aria-label="Default reps"]').addEventListener("change", function (event) {
+        const current = selectedItem(exercise.id);
+        if (current) current.reps = Math.max(1, Math.min(100, Number(event.target.value) || state.defaultReps));
+      });
+      card.querySelector(".rest-select").addEventListener("change", function (event) {
+        const current = selectedItem(exercise.id);
+        if (current) current.rest = Math.max(120, Math.min(180, Number(event.target.value) || state.defaultRest));
       });
       $("exercisePicker").appendChild(card);
     });
@@ -383,7 +417,7 @@
       const definition = exerciseById[migratedId];
       if (!definition) throw new Error("Routine contains an unavailable exercise: " + item.id);
       const variant = definition.variants[item.variant] ? item.variant : "Free Weight";
-      return { id: migratedId, variant: variant, sets: Number(item.sets || state.defaultSets) };
+      return { id: migratedId, variant: variant, sets: Number(item.sets || state.defaultSets), reps: Number(item.reps || state.defaultReps), rest: Number(item.rest || state.defaultRest) };
     });
     state.selectedRoutineId = routine.id;
     state.selectedRoutineName = routine.name;
@@ -399,6 +433,8 @@
     state.selectedRoutineId = null;
     state.selectedRoutineName = "";
     state.defaultSets = 3;
+    state.defaultReps = 8;
+    state.defaultRest = 150;
     state.weighedToday = false;
     state.filters.clear();
     $("weighedNo").classList.add("active");
@@ -431,24 +467,25 @@
       currentExerciseIndex: 0,
       currentSetIndex: 0,
       phase: "ready",
-      restSeconds: 150,
+      restSeconds: state.defaultRest,
       restEndsAt: null,
       exercises: state.selected.map(function (item) {
         const previous = storage.getLastTopSet(item.id, item.variant);
         return {
           id: item.id,
           variant: item.variant,
+          restSeconds: Number(item.rest || state.defaultRest),
           sets: Array.from({ length: Math.max(1, Number(item.sets)) }, function (_, index) {
             return {
               number: index + 1,
               kind: "Working",
               weight: previous ? Number(previous.weight || 0) : 0,
-              reps: previous ? Number(previous.reps || 8) : 8,
+              reps: previous ? Number(previous.reps || item.reps || state.defaultReps) : Number(item.reps || state.defaultReps),
               startedAt: null,
               endedAt: null,
               restStartedAt: null,
               restEndedAt: null,
-              restPlannedSeconds: 150,
+              restPlannedSeconds: Number(item.rest || state.defaultRest),
               rpe: null,
               rir: null,
               notes: "",
@@ -554,7 +591,8 @@
     const previous = storage.getLastTopSet(exercise.id, exercise.variant);
     const isPr = set.kind === "Working" && set.endedAt &&
       storage.isPersonalRecord(exercise.id, exercise.variant, set.weight, set.reps);
-    let copy = previous ? "Previous: " + previous.weight + " × " + previous.reps + " reps" : "No prior history for this variant";
+    let copy = previous ? "Previous: " + previous.weight + " " + currentWeightUnit() + " × " +
+      previous.reps + " reps" : "No prior history for this variant";
     if (isPr) copy += ' <span class="pr-badge">PR</span>';
     $("previousSet").innerHTML = copy;
     set.pr = Boolean(isPr);
@@ -562,6 +600,13 @@
 
   function renderRunner() {
     if (!state.session) return;
+    $("dropIncomplete").classList.add("hidden");
+    if (state.session.phase === "complete") {
+      renderComplete();
+      updateHrUi();
+      updateCalories();
+      return;
+    }
     const exercise = currentExercise();
     const set = currentSet();
     if (!exercise || !set) {
@@ -581,7 +626,9 @@
     $("runnerVariantName").textContent = definition ? definition.variants[exercise.variant] : "";
     $("runnerModality").textContent = exercise.variant;
     $("runnerProgress").textContent = "Exercise " + (state.session.currentExerciseIndex + 1) + " of " + state.session.exercises.length;
-    $("setCounter").textContent = complete ? "Workout complete" : "Set " + (set ? set.number : 1) + " of " + exercise.sets.length;
+    $("setCounter").textContent = complete ? "Workout complete" :
+      (isRest ? "Rest after Set " + set.number + " of " + exercise.sets.length :
+        "Set " + (set ? set.number : 1) + " of " + exercise.sets.length);
     $("setWeight").value = set ? Number(set.weight || 0) : 0;
     $("setReps").value = set ? Number(set.reps || 0) : 0;
     $("setRpe").value = set && set.rpe != null ? set.rpe : "";
@@ -599,25 +646,18 @@
     $("activeTimer").textContent = isActive && set && set.startedAt ? formatClock(Date.now() - set.startedAt) : "00:00";
     const action = $("setAction");
     action.classList.toggle("end", isActive);
-    action.disabled = complete;
+    action.disabled = complete || isRest;
     const setNumber = set ? set.number : 1;
     let actionLabel = "START SET " + setNumber + " OF " + exercise.sets.length;
     if (complete) actionLabel = "ALL SETS COMPLETE";
     else if (isPaused) actionLabel = "RESUME WORKOUT";
     else if (isActive) actionLabel = "END SET " + setNumber + " OF " + exercise.sets.length;
-    else if (isRest) {
-      if (setNumber < exercise.sets.length) {
-        actionLabel = "START SET " + (setNumber + 1) + " OF " + exercise.sets.length;
-      } else {
-        const nextExercise = state.session.exercises[state.session.currentExerciseIndex + 1];
-        actionLabel = nextExercise && Array.isArray(nextExercise.sets)
-          ? "NEXT: START SET 1 OF " + nextExercise.sets.length
-          : "FINISH SETS";
-      }
-    }
+    else if (isRest) actionLabel = "RESTING · SKIP OR WAIT";
     action.textContent = actionLabel;
     $("pauseWorkout").textContent = isPaused ? "Resume" : "Pause";
     $("pauseWorkout").disabled = complete;
+    $("addSet").disabled = isRest || isActive;
+    $("addSet").title = isRest || isActive ? "Finish the current set/rest before adding a set." : "Add another set";
     renderPrevious(exercise, set);
     updateHrUi();
   }
@@ -633,6 +673,11 @@
     $("restPanel").classList.add("hidden");
     $("activeTimer").classList.add("hidden");
     $("previousSet").textContent = "";
+    $("pauseWorkout").disabled = true;
+    $("pauseWorkout").textContent = "Pause";
+    $("addSet").disabled = false;
+    $("manageSets").disabled = false;
+    $("allowZeroWrap").classList.add("hidden");
   }
 
   function setAction() {
@@ -671,6 +716,7 @@
     if (!validateSetValues(set)) return;
     set.endedAt = Date.now();
     set.restStartedAt = Date.now();
+    state.session.restSeconds = Number(currentExercise().restSeconds || state.defaultRest);
     set.restPlannedSeconds = state.session.restSeconds;
     set.restEndedAt = null;
     state.session.phase = "rest";
@@ -811,7 +857,7 @@
     } else if (set.rir != null && (Number(set.rir) < 0 || Number(set.rir) > 10)) {
       message = "RIR must be between 0 and 10.";
     } else if ((weight === 0 || reps === 0) && !set.allowZero) {
-      message = "Weight or reps are zero. Tick the confirmation below to allow this intentional set.";
+      message = "Weight or reps are zero. Tick the confirmation shown above to allow this intentional set.";
     }
     $("setValidation").textContent = message;
     $("setValidation").classList.toggle("hidden", !message);
@@ -894,8 +940,12 @@
 
   function saveWorkout() {
     if (!state.session) return;
-    if (!validateCurrentWorkout()) {
-      showFeedback("Fix invalid set values before saving.", "error");
+    const issues = findWorkoutIssues();
+    if (issues.length) {
+      focusWorkoutIssue(issues[0]);
+      $("setValidation").classList.remove("hidden");
+      $("dropIncomplete").classList.remove("hidden");
+      showToast("Review " + issues[0].exerciseName + ", set " + issues[0].setNumber + ".");
       return false;
     }
     if ((state.session.phase === "active-set" ||
@@ -938,17 +988,82 @@
     return true;
   }
 
-  function validateCurrentWorkout() {
-    if (state.inputInvalid) return false;
-    return state.session.exercises.every(function (exercise) {
-      return exercise.sets.every(function (set) {
-        return Number(set.weight) >= 0 && Number(set.weight) <= 2000 &&
-          Number(set.reps) >= 0 && Number(set.reps) <= 200 &&
-          ((Number(set.weight) > 0 && Number(set.reps) > 0) || set.allowZero === true) &&
-          (set.rpe == null || (Number(set.rpe) >= 1 && Number(set.rpe) <= 10)) &&
-          (set.rir == null || (Number(set.rir) >= 0 && Number(set.rir) <= 10));
+  function getSetIssue(set) {
+    const weight = Number(set.weight);
+    const reps = Number(set.reps);
+    if (!set.startedAt || !set.endedAt) return { field: "setAction", label: "completion", message: "Set was started but not completed, or is still pending." };
+    if (!Number.isFinite(weight) || weight < 0 || weight > 2000) return { field: "setWeight", label: "weight", message: "Weight must be between 0 and 2,000." };
+    if (!Number.isFinite(reps) || reps < 0 || reps > 200) return { field: "setReps", label: "reps", message: "Reps must be between 0 and 200." };
+    if ((weight === 0 || reps === 0) && set.allowZero !== true) return { field: "allowZeroSet", label: "zero confirmation", message: "Confirm the intentional zero-load/bodyweight set." };
+    if (set.rpe != null && (Number(set.rpe) < 1 || Number(set.rpe) > 10)) return { field: "setRpe", label: "RPE", message: "RPE must be between 1 and 10." };
+    if (set.rir != null && (Number(set.rir) < 0 || Number(set.rir) > 10)) return { field: "setRir", label: "RIR", message: "RIR must be between 0 and 10." };
+    return null;
+  }
+
+  function findWorkoutIssues() {
+    const issues = [];
+    state.session.exercises.forEach(function (exercise, exerciseIndex) {
+      exercise.sets.forEach(function (set, setIndex) {
+        const issue = getSetIssue(set);
+        if (issue) issues.push(Object.assign(issue, {
+          exerciseIndex: exerciseIndex,
+          setIndex: setIndex,
+          exerciseName: (exerciseById[exercise.id] || { name: exercise.id }).name,
+          setNumber: set.number
+        }));
       });
     });
+    if (state.inputInvalid && !issues.length) {
+      const exercise = currentExercise();
+      const set = currentSet();
+      issues.push({
+        field: state.inputInvalid.toLowerCase().startsWith("weight") ? "setWeight" :
+          state.inputInvalid.toLowerCase().startsWith("reps") ? "setReps" :
+          state.inputInvalid.toLowerCase().startsWith("rpe") ? "setRpe" : "setRir",
+        label: "input",
+        message: state.inputInvalid,
+        exerciseIndex: state.session.currentExerciseIndex,
+        setIndex: state.session.currentSetIndex,
+        exerciseName: exercise ? (exerciseById[exercise.id] || { name: exercise.id }).name : "Exercise",
+        setNumber: set ? set.number : 1
+      });
+    }
+    return issues;
+  }
+
+  function focusWorkoutIssue(issue) {
+    state.session.currentExerciseIndex = issue.exerciseIndex;
+    state.session.currentSetIndex = issue.setIndex;
+    if (state.session.completedAt) state.session.baseCompletedAt = Number(state.session.completedAt);
+    state.session.phase = "ready";
+    renderRunner();
+    const field = $(issue.field);
+    if (field) {
+      field.scrollIntoView({ behavior: "smooth", block: "center" });
+      field.focus({ preventScroll: true });
+      field.setAttribute("aria-invalid", "true");
+    }
+    $("setValidation").textContent = issue.exerciseName + " — Set " + issue.setNumber +
+      " " + issue.label + ": " + issue.message;
+    $("setValidation").classList.remove("hidden");
+  }
+
+  async function dropIncompleteAndSave() {
+    if (!state.session ||
+        !await confirmAction("Remove every pending or invalid set, then save the completed sets?",
+          "Drop incomplete sets", "Drop & Save Workout")) return;
+    state.session.exercises = state.session.exercises.map(function (exercise) {
+      exercise.sets = exercise.sets.filter(function (set) { return !getSetIssue(set); });
+      renumberSets(exercise);
+      return exercise;
+    }).filter(function (exercise) { return exercise.sets.length; });
+    if (!state.session.exercises.length) return showFeedback("No completed sets remain to save.", "error");
+    state.session.phase = "complete";
+    state.session.completedAt = Math.max(Number(state.session.completedAt || 0), sessionElapsedEnd(state.session, Date.now()));
+    state.session.currentExerciseIndex = Math.max(0, state.session.exercises.length - 1);
+    state.session.currentSetIndex = Math.max(0, state.session.exercises[state.session.currentExerciseIndex].sets.length - 1);
+    persistSession();
+    saveWorkout();
   }
 
   async function discardWorkout() {
@@ -973,7 +1088,7 @@
 
   function addSet() {
     const exercise = currentExercise();
-    if (!exercise) return;
+    if (!exercise || state.session.phase === "rest" || state.session.phase === "active-set") return;
     const previous = exercise.sets[exercise.sets.length - 1];
     const added = {
       number: exercise.sets.length + 1,
@@ -984,11 +1099,12 @@
       endedAt: null,
       restStartedAt: null,
       restEndedAt: null,
-      restPlannedSeconds: state.session.restSeconds,
+      restPlannedSeconds: Number(exercise.restSeconds || state.defaultRest),
       rpe: null,
       rir: null,
       notes: "",
       allowZero: false,
+      addedAfterComplete: state.session.phase === "complete",
       pr: false
     };
     exercise.sets.push(added);
@@ -1151,7 +1267,8 @@
             return '<div class="summary-set' + (set.kind === "Warm-up" ? " warmup" : "") +
               '"><span>' + escapeHtml(set.kind) + ' · Set ' + set.number +
               (set.endedAt ? '' : ' · not completed') + '</span><strong>' +
-              escapeHtml(set.weight) + ' × ' + escapeHtml(set.reps) + ' reps' +
+              escapeHtml(set.weight) + ' ' + currentWeightUnit() + ' × ' +
+              escapeHtml(set.reps) + ' reps' +
               (set.rpe != null ? ' · RPE ' + escapeHtml(set.rpe) : "") +
               (set.rir != null ? ' · ' + escapeHtml(set.rir) + ' RIR' : "") +
               (set.pr ? ' <span class="pr-badge">PR</span>' : "") +
@@ -1269,6 +1386,7 @@
       rir: null,
       notes: "",
       allowZero: false,
+      addedAfterComplete: session.phase === "complete",
       pr: false
     };
     exercise.sets.push(added);
@@ -1350,6 +1468,18 @@
         editor.session.resumePhase = "ready";
       }
     persistEditedSession(editor.session, editor.saved);
+    if (removed.addedAfterComplete && editor.session === state.session &&
+        !exercise.sets.some(function (set) { return set.addedAfterComplete && !set.endedAt; })) {
+      state.session.phase = "complete";
+      state.session.completedAt = Number(state.session.baseCompletedAt || state.session.completedAt || Date.now());
+      delete state.session.baseCompletedAt;
+      delete state.session.reopenedAt;
+      state.session.currentExerciseIndex = state.session.exercises.length - 1;
+      state.session.currentSetIndex = Math.max(0,
+        state.session.exercises[state.session.currentExerciseIndex].sets.length - 1);
+      persistSession();
+      renderRunner();
+    }
     $("setEditorDialog").close();
     if ($("summaryDialog").open) openSummary(state.summaryItems, new Date(editor.session.startedAt));
     showFeedback("Set deleted.");
@@ -1357,6 +1487,11 @@
       exercise.sets.splice(editor.setIndex, 0, removed);
       renumberSets(exercise);
       persistEditedSession(editor.session, editor.saved);
+      if (removed.addedAfterComplete && editor.session === state.session) {
+        state.session.phase = "ready";
+        state.session.baseCompletedAt = Number(state.session.completedAt || state.session.baseCompletedAt || Date.now());
+        delete state.session.reopenedAt;
+      }
       if (state.view === "runner") renderRunner();
     });
   }
@@ -1383,7 +1518,7 @@
         id: existingId || uid("routine-"),
         name: $("routineName").value.trim(),
         items: state.selected.map(function (item) {
-          return { id: item.id, variant: item.variant, sets: item.sets };
+          return { id: item.id, variant: item.variant, sets: item.sets, reps: item.reps || state.defaultReps, rest: item.rest || state.defaultRest };
         })
       };
       storage.saveCustomRoutine(routine);
@@ -1413,6 +1548,40 @@
     });
     select.value = selectedIsCustom ? state.selectedRoutineId : "";
     $("routineName").value = selectedIsCustom ? state.selectedRoutineName : "";
+    $("deleteRoutine").disabled = !select.value;
+    $("moveRoutineUp").disabled = !select.value;
+    $("moveRoutineDown").disabled = !select.value;
+  }
+
+  async function deleteRoutine() {
+    const id = $("existingRoutineSelect").value;
+    if (!id || !await confirmAction("Delete this custom routine? Saved workouts will not change.",
+      "Delete routine", "Delete Routine")) return;
+    const removed = storage.deleteCustomRoutine(id);
+    if (state.selectedRoutineId === id) {
+      state.selectedRoutineId = null;
+      state.selectedRoutineName = "";
+      state.selected = [];
+    }
+    $("routineDialog").close();
+    showAllRoutines(null);
+    renderBuilderExercises();
+    showFeedback("Custom routine deleted.");
+    offerUndo("Custom routine deleted", function () {
+      if (removed) storage.saveCustomRoutine(removed);
+      showAllRoutines(removed && removed.id);
+      showFeedback("Custom routine restored.");
+    });
+  }
+
+  function moveRoutine(direction) {
+    const id = $("existingRoutineSelect").value;
+    if (!id) return;
+    storage.reorderCustomRoutine(id, direction);
+    populateCustomRoutineSelect();
+    $("existingRoutineSelect").value = id;
+    showAllRoutines(id);
+    showFeedback(direction < 0 ? "Routine moved up." : "Routine moved down.");
   }
 
   function downloadBackup() {
@@ -1480,8 +1649,9 @@
     $("progressList").innerHTML = progress.length ? progress.map(function (item) {
       return '<article class="progress-card"><div><h3>' + escapeHtml(item.name) +
         '</h3><p>' + escapeHtml(item.variant) + ' · ' +
-        escapeHtml(new Date(item.date).toLocaleDateString()) + '</p></div><strong>' +
-        escapeHtml(item.weight) + ' × ' + escapeHtml(item.reps) + '</strong></article>';
+        escapeHtml(new Date(item.date).toLocaleDateString()) +         '</p></div><strong>' +
+        escapeHtml(item.weight) + ' ' + escapeHtml(currentWeightUnit()) + ' × ' +
+        escapeHtml(item.reps) + ' reps</strong></article>';
     }).join("") : '<p class="muted">Complete a working set to start tracking PRs.</p>';
   }
 
@@ -1532,6 +1702,18 @@
       state.selected.forEach(function (item) { item.sets = state.defaultSets; });
       renderBuilderExercises();
     });
+    $("defaultReps").addEventListener("change", function () {
+      state.defaultReps = Math.max(1, Math.min(100, Number(this.value) || 8));
+      this.value = state.defaultReps;
+      state.selected.forEach(function (item) { item.reps = state.defaultReps; });
+      renderBuilderExercises();
+    });
+    $("defaultRest").addEventListener("change", function () {
+      state.defaultRest = Math.max(120, Math.min(180, Number(this.value) || 150));
+      this.value = state.defaultRest;
+      state.selected.forEach(function (item) { item.rest = state.defaultRest; });
+      renderBuilderExercises();
+    });
     $("weighedNo").addEventListener("click", function () {
       state.weighedToday = false;
       $("weighedNo").classList.add("active");
@@ -1558,6 +1740,7 @@
       if (await confirmAction("End and save this workout, then return to the calendar?",
         "End & Save workout", "Save Workout", false)) saveWorkout();
     });
+    $("dropIncomplete").addEventListener("click", dropIncompleteAndSave);
     $("pauseWorkout").addEventListener("click", pauseWorkout);
     $("addSet").addEventListener("click", addSet);
     $("manageSets").addEventListener("click", function () {
@@ -1624,7 +1807,13 @@
         return item.id === $("existingRoutineSelect").value;
       });
       $("routineName").value = routine ? routine.name : "";
+      $("deleteRoutine").disabled = !routine;
+      $("moveRoutineUp").disabled = !routine;
+      $("moveRoutineDown").disabled = !routine;
     });
+    $("deleteRoutine").addEventListener("click", deleteRoutine);
+    $("moveRoutineUp").addEventListener("click", function () { moveRoutine(-1); });
+    $("moveRoutineDown").addEventListener("click", function () { moveRoutine(1); });
     $("routineForm").addEventListener("submit", saveCustomRoutine);
     $("setEditorForm").addEventListener("submit", saveEditedSet);
     $("deleteSet").addEventListener("click", deleteEditedSet);
@@ -1678,8 +1867,8 @@
     const active = storage.getActiveSession();
     if (!active) return;
     const started = new Date(active.startedAt).toLocaleString();
-    if (await confirmAction("Resume the unfinished workout started " + started + "?",
-      "Unfinished workout", "Resume Workout", false)) {
+    if (await confirmAction("Resume the unfinished workout started " + started + "?\nChoose Not now to leave it recoverable on the calendar.",
+      "Unfinished workout", "Resume Workout", false, "Not now")) {
       state.session = active;
       if (!state.session.heartRate) state.session.heartRate = { samples: [], average: null, peak: null, recoveries: [] };
       if (state.session.phase === "complete" && !state.session.completedAt) {
@@ -1691,12 +1880,10 @@
         finishRest(false);
       }
       beginRunner();
-    } else if (await confirmAction("Discard the unfinished workout?",
-      "Discard unfinished workout", "Discard Workout")) {
-      storage.discardActiveSession();
-      showToast("Unfinished workout discarded.");
     } else {
-      beginRunnerWith(active);
+      state.session = active;
+      setView("home");
+      showToast("Workout stays saved. Tap Resume Workout when ready.");
     }
   }
 
@@ -1708,6 +1895,7 @@
   function init() {
     bindEvents();
     renderCalendar();
+    $("appVersion").textContent = "IronLog 1.8.0 · cache v8";
     if (!navigator.bluetooth) {
       $("connectHr").classList.add("hidden");
       $("bluetoothHint").classList.remove("hidden");
@@ -1718,7 +1906,7 @@
       window.addEventListener("load", function () {
         let hadController = Boolean(navigator.serviceWorker.controller);
         navigator.serviceWorker.addEventListener("controllerchange", function () {
-          if (hadController) showToast("App updated — reload for the latest version.");
+          if (hadController) showFeedback("App updated — reload for the latest version.");
           else hadController = true;
         });
         navigator.serviceWorker.register("./sw.js").then(function (registration) {

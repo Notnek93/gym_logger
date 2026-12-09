@@ -50,7 +50,7 @@
         </div>
         <div class="stats-strip">
           <div><strong id="monthWorkouts">0</strong><span>workouts</span></div>
-          <div><strong id="monthSets">0</strong><span>sets</span></div>
+          <div><strong id="monthSets">0</strong><span>completed sets</span></div>
           <div><strong id="monthCalories">0</strong><span>est. kcal</span></div>
         </div>
       </section>
@@ -69,6 +69,18 @@
           <div class="builder-options">
             <label>Default sets for today
               <input id="defaultSets" type="number" min="1" max="10" step="1" value="3">
+            </label>
+            <label>Default reps for today
+              <input id="defaultReps" type="number" min="1" max="100" step="1" value="8">
+            </label>
+            <label>Default rest
+              <select id="defaultRest">
+                <option value="120">2:00</option>
+                <option value="135">2:15</option>
+                <option value="150" selected>2:30</option>
+                <option value="165">2:45</option>
+                <option value="180">3:00</option>
+              </select>
             </label>
             <fieldset class="weigh-in">
               <legend>Did you weigh yourself today?</legend>
@@ -93,6 +105,7 @@
           <p class="field-label">Filter muscle groups</p>
           <div class="pill-list" id="muscleFilters"></div>
           <div class="exercise-grid" id="exercisePicker"></div>
+          <p class="empty-state hidden" id="exerciseEmpty">No exercises match. Try another search or clear a muscle filter.</p>
         </section>
         <div class="builder-footer">
           <button class="secondary-button" id="saveRoutine" type="button">Save Custom Routine</button>
@@ -168,6 +181,7 @@
           </label>
           <label>Set notes <textarea id="setNotes" rows="2" maxlength="500" placeholder="Grip, angle, pain, technique…"></textarea></label>
           <p class="inline-message warning hidden" id="setValidation" role="alert"></p>
+          <button class="secondary-button hidden full-width" id="dropIncomplete" type="button">Drop incomplete sets &amp; save</button>
           <button class="set-action" id="setAction" type="button">START SET 1</button>
         </section>
         <section class="health-card">
@@ -179,6 +193,7 @@
           <button class="secondary-button" id="connectHr" type="button">Connect HR (BLE)</button>
           <p class="beacio-hint hidden" id="bluetoothHint">Bluetooth isn't exposed here. On iPhone, open this site in Safari with the <strong>Beacio</strong> extension enabled, or enter a manual peak above.</p>
           <label class="manual-peak" id="manualPeakWrap">Manual peak BPM <input id="manualPeak" type="number" inputmode="numeric" min="30" max="240" placeholder="Optional"></label>
+          <p class="form-hint">Calories use lean body mass, exercise-specific MET estimates, and timed working/rest intervals. Heart rate is shown for context and does not change this estimate.</p>
         </section>
         <div class="runner-save-bar">
           <button class="secondary-button" id="runnerProfile" type="button">Profile</button>
@@ -239,6 +254,7 @@
       <button class="close-button" data-close="settingsDialog" type="button" aria-label="Close settings">×</button>
     </div>
     <button class="secondary-button full-width" id="editProfile" type="button">Edit Profile</button>
+    <p class="version-label" id="appVersion">IronLog build —</p>
     <div class="inline-message hidden" id="settingsStatus" role="status" aria-live="polite"></div>
     <section class="settings-section">
       <h3>Data backup</h3>
@@ -356,6 +372,11 @@
         </select>
       </label>
       <label>Routine name <input id="routineName" type="text" maxlength="60" required></label>
+      <div class="routine-manage-actions">
+        <button class="secondary-button" id="moveRoutineUp" type="button">Move Up</button>
+        <button class="secondary-button" id="moveRoutineDown" type="button">Move Down</button>
+        <button class="danger-button" id="deleteRoutine" type="button">Delete Routine</button>
+      </div>
       <button class="primary-button" type="submit" value="default">Save Routine</button>
     </form>
   </dialog>

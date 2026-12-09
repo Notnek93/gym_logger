@@ -151,15 +151,19 @@ legend { padding: 0 6px; color: var(--text); font-weight: 800; }
 .exercise-choice h3 { font-size: .98rem; margin-bottom: 4px; }
 .exercise-choice p { color: var(--muted); font-size: .72rem; margin-bottom: 10px; }
 .exercise-choice p.previous-copy { color: var(--green); margin-top: -5px; margin-bottom: 10px; }
-.exercise-controls { display: grid; grid-template-columns: 1fr 86px; gap: 8px; }
+.exercise-controls { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px 78px; gap: 8px; }
 .exercise-controls select, .exercise-controls input { min-height: 42px; padding: 8px; font-size: .8rem; }
 .search-field { margin: 0 0 8px; }
-.builder-options { display: grid; grid-template-columns: minmax(110px, .55fr) 1fr; gap: 12px; align-items: end; margin-top: 12px; }
+.builder-options { display: grid; grid-template-columns: 100px 100px 110px minmax(180px, 1fr); gap: 12px; align-items: end; margin-top: 12px; }
 .builder-options > label { margin-top: 0; }
 .weigh-in { margin: 0; }
 .weigh-in .segmented { display: inline-flex; }
 .weigh-in .segment { min-width: 64px; }
 .weigh-in label { margin-top: 10px; }
+.empty-state { text-align: center; border: 1px dashed var(--line); border-radius: 12px; padding: 18px; }
+.version-label { color: var(--muted); font: 700 .72rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; margin: 12px 0; }
+.routine-manage-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; margin-top: 12px; }
+.routine-manage-actions button { min-height: 44px; padding-inline: 8px; font-size: .72rem; }
 .check-button { width: 30px; min-width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); }
 .check-button.selected { background: var(--green); border-color: var(--green); color: #062014; }
 .builder-footer {
@@ -279,7 +283,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .78); backdrop-filter: blur(4px); }
 .progress-card { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
 .progress-card strong { color: var(--green); }
 .toast {
-  position: fixed; z-index: 100; left: 50%; bottom: 90px; transform: translate(-50%, 14px);
+  position: fixed; z-index: 100; left: 50%; top: calc(72px + env(safe-area-inset-top)); transform: translate(-50%, -8px);
   max-width: calc(100% - 32px); background: var(--text); color: #111; border-radius: 11px;
   padding: 11px 15px; font-size: .82rem; font-weight: 800; opacity: 0; pointer-events: none;
   transition: opacity .18s, transform .18s; box-shadow: 0 12px 40px rgba(0,0,0,.45);
@@ -308,6 +312,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .78); backdrop-filter: blur(4px); }
 
 @media (max-width: 479px) {
   .builder-options { grid-template-columns: 1fr; }
+  .exercise-controls { grid-template-columns: 1fr 1fr 1fr; }
+  .exercise-controls > select:first-child { grid-column: 1 / -1; }
   .runner-utilities { grid-template-columns: repeat(2, 1fr); }
   dialog.bottom-sheet {
     width: 100%; max-width: 100%; max-height: calc(100dvh - env(safe-area-inset-top));

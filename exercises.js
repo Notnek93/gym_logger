@@ -13,6 +13,7 @@
     {
       id: "incline-press", name: "Incline Press", groups: ["Chest", "Shoulders"],
       type: "compound",
+      aliases: ["Incline Bench Press", "Incline Dumbbell Press"],
       variants: variants("Incline / Pike Push-Up", "Incline DB / BB Press", "Incline Chest Press Machine")
     },
     {
@@ -23,6 +24,7 @@
     {
       id: "high-to-low-fly", name: "High-to-Low Fly", groups: ["Chest"],
       type: "isolation",
+      aliases: ["Cable Chest Fly (High-to-Low)", "Cable Fly High to Low"],
       variants: variants("Decline Push-Up / Dip", "Dumbbell Fly", "High-to-Low Cable Fly / Pec Deck")
     },
     {
@@ -58,6 +60,7 @@
     {
       id: "tricep-extension", name: "Tricep Pushdown / Extension", groups: ["Triceps"],
       type: "isolation",
+      aliases: ["Cable Triceps Pushdown", "Cable Tricep Pushdown", "Triceps Pushdown"],
       variants: variants("Diamond Push-Up / Bench Dip", "Overhead DB / EZ-Bar Extension", "Cable Tricep Pushdown")
     },
     {
@@ -68,7 +71,14 @@
     {
       id: "lateral-raise", name: "Lateral Raise", groups: ["Shoulders"],
       type: "isolation",
+      aliases: ["Cable Lateral Raise", "Machine Lateral Raise"],
       variants: variants("Side Plank Raise", "Dumbbell Lateral Raise", "Cable / Machine Lateral Raise")
+    },
+    {
+      id: "katana", name: "Katana", groups: ["Chest", "Shoulders"],
+      type: "isolation",
+      aliases: ["Katana Cable Fly", "Cable Katana", "Katana Press"],
+      variants: variants("One-Arm Cross-Body Push", "Dumbbell Katana Raise", "Cross-Body Cable Katana")
     },
     {
       id: "squat", name: "Squat", groups: ["Legs"],
@@ -125,8 +135,10 @@
     {
       id: "push", name: "Push",
       items: [
-        item("incline-press", 3), item("flat-bench-press", 3), item("high-to-low-fly", 3),
-        item("overhead-press", 3), item("lateral-raise", 3), item("tricep-extension", 3)
+        item("incline-press", 3, "Free Weight"), item("flat-bench-press", 3, "Free Weight"),
+        item("high-to-low-fly", 3, "Machine"), item("overhead-press", 3, "Machine"),
+        item("lateral-raise", 3, "Machine"), item("tricep-extension", 3, "Machine"),
+        item("katana", 3, "Machine")
       ]
     },
     {

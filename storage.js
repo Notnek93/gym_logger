@@ -164,7 +164,9 @@
     if (!routine || !routine.name || !Array.isArray(routine.items) ||
         routine.items.some(function (item) {
           return !item || !validIds[item.id] || !validIds[item.id].variants[item.variant] ||
-            !Number.isFinite(Number(item.sets)) || Number(item.sets) < 1;
+            !Number.isFinite(Number(item.sets)) || Number(item.sets) < 1 ||
+            (item.reps != null && (!Number.isFinite(Number(item.reps)) || Number(item.reps) < 1 || Number(item.reps) > 100)) ||
+            (item.rest != null && (!Number.isFinite(Number(item.rest)) || Number(item.rest) < 120 || Number(item.rest) > 180));
         })) {
       throw new Error("The custom routine contains an invalid exercise.");
     }
@@ -172,6 +174,25 @@
     const existing = routines.findIndex(function (entry) { return entry.id === routine.id; });
     if (existing >= 0) routines[existing] = routine;
     else routines.push(routine);
+    write(KEYS.routines, routines);
+    return routines;
+  }
+
+  function deleteCustomRoutine(id) {
+    const routines = getCustomRoutines();
+    const removed = routines.find(function (routine) { return routine.id === id; });
+    write(KEYS.routines, routines.filter(function (routine) { return routine.id !== id; }));
+    return removed || null;
+  }
+
+  function reorderCustomRoutine(id, direction) {
+    const routines = getCustomRoutines();
+    const index = routines.findIndex(function (routine) { return routine.id === id; });
+    const target = index + Number(direction);
+    if (index < 0 || target < 0 || target >= routines.length) return routines;
+    const swap = routines[index];
+    routines[index] = routines[target];
+    routines[target] = swap;
     write(KEYS.routines, routines);
     return routines;
   }
@@ -333,7 +354,9 @@
           const id = item && (item.id === "core" ? "cable-crunch" :
             item.id === "neck" ? "neck-up-down" : item.id);
           return id && validIds[id] && validIds[id].variants[item.variant] &&
-            Number.isFinite(Number(item.sets)) && Number(item.sets) >= 1;
+            Number.isFinite(Number(item.sets)) && Number(item.sets) >= 1 &&
+            (item.reps == null || (Number(item.reps) >= 1 && Number(item.reps) <= 100)) &&
+            (item.rest == null || (Number(item.rest) >= 120 && Number(item.rest) <= 180));
         });
     });
     if (!routinesValid) throw new Error("The backup contains an invalid custom routine.");
@@ -418,6 +441,8 @@
     discardActiveSession: discardActiveSession,
     getCustomRoutines: getCustomRoutines,
     saveCustomRoutine: saveCustomRoutine,
+    deleteCustomRoutine: deleteCustomRoutine,
+    reorderCustomRoutine: reorderCustomRoutine,
     getLastTopSet: getLastTopSet,
     getPersonalBest: getPersonalBest,
     getProgress: getProgress,
