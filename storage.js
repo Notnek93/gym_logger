@@ -6,7 +6,9 @@
     sessions: "ironlog.sessions",
     active: "ironlog.activeSession",
     routines: "ironlog.customRoutines",
-    weighIns: "ironlog.weighIns"
+    weighIns: "ironlog.weighIns",
+    runs: "ironlog.runs",
+    runSettings: "ironlog.runSettings"
   };
 
   function read(key, fallback) {
@@ -120,8 +122,22 @@
     return entry;
   }
 
+  // Keeps optional image/guide on routine and session exercises; falls back to the catalog, then null.
+  function withExerciseMeta(entry) {
+    if (!entry || typeof entry !== "object") return entry;
+    const definition = (window.EXERCISE_BY_ID || {})[entry.id] || {};
+    const image = typeof entry.image === "string" && entry.image ? entry.image : (definition.image || null);
+    const guide = typeof entry.guide === "string" && entry.guide ? entry.guide : (definition.guide || null);
+    return Object.assign({}, entry, { image: image, guide: guide });
+  }
+
+  function normalizeSession(session) {
+    if (!session || !Array.isArray(session.exercises)) return session;
+    return Object.assign({}, session, { exercises: session.exercises.map(withExerciseMeta) });
+  }
+
   function getSessions() {
-    return read(KEYS.sessions, []);
+    return read(KEYS.sessions, []).map(normalizeSession);
   }
 
   function saveSession(session, clearActive) {
@@ -129,6 +145,7 @@
       session.exercises = session.exercises.map(hydrateExerciseMetadata);
     }
     const sessions = getSessions();
+    session = normalizeSession(session);
     const index = sessions.findIndex(function (entry) { return entry.id === session.id; });
     if (index >= 0) sessions[index] = session;
     else sessions.push(session);
@@ -146,7 +163,7 @@
   }
 
   function getActiveSession() {
-    return read(KEYS.active, null);
+    return normalizeSession(read(KEYS.active, null));
   }
 
   function saveActiveSession(session) {
@@ -154,7 +171,7 @@
       session.exercises = session.exercises.map(hydrateExerciseMetadata);
     }
     session.updatedAt = Date.now();
-    write(KEYS.active, session);
+    write(KEYS.active, normalizeSession(session));
   }
 
   function discardActiveSession() {
@@ -162,7 +179,11 @@
   }
 
   function getCustomRoutines() {
-    return read(KEYS.routines, []);
+    return read(KEYS.routines, []).map(function (routine) {
+      return routine && Array.isArray(routine.items)
+        ? Object.assign({}, routine, { items: routine.items.map(withExerciseMeta) })
+        : routine;
+    });
   }
 
   function saveCustomRoutine(routine) {
@@ -176,6 +197,7 @@
         })) {
       throw new Error("The custom routine contains an invalid exercise.");
     }
+    routine = Object.assign({}, routine, { items: routine.items.map(withExerciseMeta) });
     const routines = getCustomRoutines();
     const existing = routines.findIndex(function (entry) { return entry.id === routine.id; });
     if (existing >= 0) routines[existing] = routine;
@@ -209,6 +231,50 @@
     routines[target] = swap;
     write(KEYS.routines, routines);
     return routines;
+  }
+
+  function getRuns() {
+    const runs = read(KEYS.runs, []);
+    return Array.isArray(runs) ? runs : [];
+  }
+
+  function isValidRun(run) {
+    return run && typeof run.id === "string" && /^\d{4}-\d{2}-\d{2}$/.test(run.date) &&
+      Number.isFinite(Number(run.startedAt));
+  }
+
+  function saveRun(run) {
+    if (!isValidRun(run)) throw new Error("The run log entry is invalid.");
+    const runs = getRuns();
+    const index = runs.findIndex(function (entry) { return entry.id === run.id; });
+    if (index >= 0) runs[index] = run;
+    else runs.push(run);
+    runs.sort(function (a, b) { return a.startedAt - b.startedAt; });
+    write(KEYS.runs, runs);
+    return run;
+  }
+
+  function deleteRun(id) {
+    const runs = getRuns();
+    write(KEYS.runs, runs.filter(function (run) { return run.id !== id; }));
+    return runs.find(function (run) { return run.id === id; }) || null;
+  }
+
+  function getRunSettings() {
+    const settings = read(KEYS.runSettings, {}) || {};
+    const bpm = Math.round(Number(settings.bpm));
+    return {
+      bpm: bpm >= 170 && bpm <= 178 ? bpm : 174,
+      muted: Boolean(settings.muted)
+    };
+  }
+
+  function saveRunSettings(settings) {
+    const bpm = Math.round(Number(settings.bpm));
+    write(KEYS.runSettings, {
+      bpm: bpm >= 170 && bpm <= 178 ? bpm : 174,
+      muted: Boolean(settings.muted)
+    });
   }
 
   function getLastTopSet(exerciseId, variant) {
@@ -339,7 +405,8 @@
       sessions: getSessions(),
       activeSession: getActiveSession(),
       customRoutines: getCustomRoutines(),
-      weighIns: getWeighIns()
+      weighIns: getWeighIns(),
+      runs: getRuns()
     }, null, 2);
   }
 
@@ -357,6 +424,9 @@
     }
     if (data.weighIns && !Array.isArray(data.weighIns)) {
       throw new Error("The backup weigh-in log is invalid.");
+    }
+    if (data.runs && (!Array.isArray(data.runs) || !data.runs.every(isValidRun))) {
+      throw new Error("The backup run log is invalid.");
     }
     if (!data.sessions.every(isValidSession) ||
         (data.activeSession && !isValidSession(data.activeSession)) ||
@@ -394,6 +464,7 @@
       sessions: mergeBy(data.sessions, getSessions(), "id"),
       routines: mergeBy(data.customRoutines, getCustomRoutines(), "id"),
       weighIns: mergeBy(data.weighIns || [], getWeighIns(), "date"),
+      runs: mergeBy(data.runs || [], getRuns(), "id"),
       active: data.activeSession || getActiveSession()
     };
     const payload = importMode === "merge" ? merged : {
@@ -401,6 +472,7 @@
       sessions: data.sessions,
       routines: data.customRoutines,
       weighIns: data.weighIns || [],
+      runs: data.runs || [],
       active: data.activeSession
     };
     const previous = {
@@ -408,6 +480,7 @@
       sessions: localStorage.getItem(KEYS.sessions),
       routines: localStorage.getItem(KEYS.routines),
       weighIns: localStorage.getItem(KEYS.weighIns),
+      runs: localStorage.getItem(KEYS.runs),
       active: localStorage.getItem(KEYS.active)
     };
     try {
@@ -416,6 +489,7 @@
       write(KEYS.sessions, payload.sessions);
       write(KEYS.routines, payload.routines);
       write(KEYS.weighIns, payload.weighIns);
+      write(KEYS.runs, payload.runs);
       if (payload.active) write(KEYS.active, payload.active);
       else remove(KEYS.active);
     } catch (error) {
@@ -464,6 +538,11 @@
     saveCustomRoutine: saveCustomRoutine,
     deleteCustomRoutine: deleteCustomRoutine,
     reorderCustomRoutine: reorderCustomRoutine,
+    getRuns: getRuns,
+    saveRun: saveRun,
+    deleteRun: deleteRun,
+    getRunSettings: getRunSettings,
+    saveRunSettings: saveRunSettings,
     getLastTopSet: getLastTopSet,
     getPersonalBest: getPersonalBest,
     getProgress: getProgress,

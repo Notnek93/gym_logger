@@ -354,6 +354,11 @@
     const start = new Date(year, month, 1 - first.getDay());
     const today = dateKey(new Date());
     const sessions = storage.getSessions();
+    const runsByDate = storage.getRuns().reduce(function (map, run) {
+      const key = run.date || dateKey(new Date(run.startedAt));
+      (map[key] || (map[key] = [])).push(run);
+      return map;
+    }, {});
     const sessionsByDate = sessions.reduce(function (map, session) {
       const key = dateKey(new Date(session.startedAt));
       (map[key] || (map[key] = [])).push(session);
@@ -375,9 +380,16 @@
       button.setAttribute("aria-label", day.toLocaleDateString(undefined, { dateStyle: "long" }));
       if (day.getMonth() !== month) button.classList.add("other-month");
       if (key === today) button.classList.add("today");
-      if (sessionsByDate[key]) {
+      if (sessionsByDate[key] || runsByDate[key]) {
         button.classList.add("logged");
-        button.addEventListener("click", function () { openSummary(sessionsByDate[key], day); });
+        if (runsByDate[key] && !sessionsByDate[key]) button.classList.add("run-logged");
+        button.addEventListener("click", function () {
+          if (sessionsByDate[key]) openSummary(sessionsByDate[key], day);
+          else showToast(runsByDate[key].map(function (run) {
+            return run.name + " · " + formatClock(Number(run.durationSeconds || 0) * 1000) +
+              (run.completed ? "" : " (partial)");
+          }).join(" | "));
+        });
         button.setAttribute("aria-label", button.getAttribute("aria-label") + ", workout logged");
       } else {
         button.disabled = true;
@@ -385,7 +397,11 @@
       grid.appendChild(button);
     }
     const monthSessions = sessionsForMonth();
-    $("monthWorkouts").textContent = monthSessions.length;
+    const monthRuns = storage.getRuns().filter(function (run) {
+      const date = new Date(run.startedAt);
+      return date.getFullYear() === year && date.getMonth() === month;
+    });
+    $("monthWorkouts").textContent = monthSessions.length + monthRuns.length;
     $("monthSets").textContent = monthSessions.reduce(function (sum, session) {
       return sum + (session.exercises || []).reduce(function (exerciseSum, exercise) {
         return exerciseSum + exercise.sets.filter(function (set) { return set.startedAt && set.endedAt; }).length;
@@ -791,10 +807,12 @@
       notes: "",
       heartRate: { samples: [], average: null, peak: null, recoveries: [] }
     };
-    state.cadenceBpm = 174;
-    state.runMuted = false;
-    $("cadenceBpm").value = "174";
-    $("cadenceReadout").textContent = "174 BPM";
+    const runSettings = storage.getRunSettings();
+    state.cadenceBpm = runSettings.bpm;
+    state.runMuted = runSettings.muted;
+    $("cadenceBpm").value = String(runSettings.bpm);
+    $("cadenceReadout").textContent = runSettings.bpm + " BPM";
+    $("cadenceMute").textContent = state.runMuted ? "Unmute Cadence" : "Mute Cadence";
     persistSession();
     $("runDialog").close();
     beginRunRunner();
@@ -973,6 +991,7 @@
     state.runMuted = !state.runMuted;
     $("cadenceMute").textContent = state.runMuted ? "Unmute Cadence" : "Mute Cadence";
     $("cadenceMute").setAttribute("aria-pressed", state.runMuted ? "true" : "false");
+    storage.saveRunSettings({ bpm: state.cadenceBpm, muted: state.runMuted });
     const step = currentRunStep();
     if (state.session && state.session.type === "run" && state.session.phase === "active") {
       if (state.runMuted) stopCadence();
@@ -2230,7 +2249,17 @@
   }
 
   function renderHistory() {
-    const sessions = storage.getSessions().slice().reverse();
+    const sessions = storage.getSessions().concat(storage.getRuns().map(function (run) {
+      return {
+        id: run.id,
+        type: "legacy-run",
+        name: run.name || "Run",
+        startedAt: run.startedAt,
+        endedAt: run.endedAt || Number(run.startedAt) + Number(run.durationSeconds || 0) * 1000,
+        exercises: [],
+        estimatedCalories: 0
+      };
+    })).sort(function (a, b) { return b.startedAt - a.startedAt; });
     $("historyList").innerHTML = sessions.length ? sessions.map(function (session) {
       const sets = (session.exercises || []).reduce(function (total, exercise) {
         return total + exercise.sets.filter(function (set) { return set.endedAt; }).length;
@@ -2246,8 +2275,11 @@
     $("historyList").querySelectorAll("[data-history-id]").forEach(function (card) {
       card.querySelector("button").addEventListener("click", function () {
         const session = storage.getSessions().find(function (item) { return item.id === card.dataset.historyId; });
+        const legacyRun = storage.getRuns().find(function (item) { return item.id === card.dataset.historyId; });
         $("historyDialog").close();
         if (session) openSummary([session], new Date(session.startedAt));
+        else if (legacyRun) showToast(legacyRun.name + " · " +
+          formatClock(Number(legacyRun.durationSeconds || 0) * 1000));
       });
     });
   }
@@ -2323,6 +2355,7 @@
     $("cadenceBpm").addEventListener("input", function () {
       state.cadenceBpm = Math.max(170, Math.min(178, Number(this.value)));
       $("cadenceReadout").textContent = state.cadenceBpm + " BPM";
+      storage.saveRunSettings({ bpm: state.cadenceBpm, muted: state.runMuted });
       if (state.session && state.session.type === "run" && state.session.phase === "active" &&
           currentRunStep() && currentRunStep().kind !== "Walk / Easy") startCadenceForStep(currentRunStep());
     });
